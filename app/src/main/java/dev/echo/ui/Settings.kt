@@ -130,6 +130,11 @@ fun SettingsScreen() {
         }
     }
     BackHandler { back() }
+    var cleaner by remember { mutableStateOf(false) }
+    if (cleaner) {
+        CleanerScreen { cleaner = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
@@ -196,6 +201,10 @@ fun SettingsScreen() {
                             ) {
                                 vm.rule(rule.copy(mode = options.getValue(it)))
                             }
+                        }
+                        Section("Tags")
+                        OutlinedButton(onClick = { cleaner = true }) {
+                            Text("Clean up YTDLnis tags")
                         }
                     }
                     "Appearance" -> {
@@ -519,6 +528,25 @@ fun TagScreen(t: Track) {
                 Row {
                     TextButton(enabled = !busy, onClick = { choose.launch("image/*") }) {
                         Text("Replace cover art")
+                    }
+                    TextButton(
+                        enabled = original != null && !busy,
+                        onClick = {
+                            val cleaned =
+                                dev.echo.domain.usecase.TagCleaner.clean(
+                                    values["TITLE"].orEmpty(),
+                                    values["ARTIST"].orEmpty(),
+                                )
+                            val next =
+                                values +
+                                    ("TITLE" to cleaned.title) +
+                                    ("ARTIST" to
+                                        cleaned.artist.ifBlank { values["ARTIST"].orEmpty() })
+                            if (next == values) vm.messages.tryEmit("Nothing to clean up")
+                            values = next
+                        },
+                    ) {
+                        Text("Clean up")
                     }
                 }
             else

@@ -25,4 +25,22 @@ class EditTags @Inject constructor(private val repo: TagRepository) {
         }
         if (changes.isNotEmpty() || artwork != null) repo.save(t, changes, artwork)
     }
+
+    /** Write only the given fields, as the batch cleaner does. */
+    suspend fun write(t: Track, changes: Map<String, String>) {
+        if (changes.isNotEmpty()) repo.save(t, changes, null)
+    }
+
+    companion object {
+        /** TITLE and ARTIST changes the cleaner proposes for a library track, or none. */
+        fun cleanup(t: Track): Map<String, String> {
+            val artist = t.artist.takeUnless { it == "Unknown artist" || it == "<unknown>" }
+            val result = TagCleaner.clean(t.title, artist.orEmpty())
+            return buildMap {
+                if (result.title != t.title) put("TITLE", result.title)
+                if (result.artist.isNotBlank() && result.artist != t.artist)
+                    put("ARTIST", result.artist)
+            }
+        }
+    }
 }
