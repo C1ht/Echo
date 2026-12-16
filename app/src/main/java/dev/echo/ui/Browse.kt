@@ -178,7 +178,8 @@ fun Home() {
                     it.value.isNotEmpty()
             }
             .forEach { (name, list) ->
-                item {
+                // Every shelf section has the same layout, so scrolling reuses one for the next.
+                item(contentType = "Shelves") {
                     Title(name, Modifier.padding(start = 18.dp, top = 24.dp, bottom = 13.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -416,8 +417,10 @@ fun Search() {
             results
                 .groupBy { it.kind }
                 .forEach { (kind, list) ->
-                    item { Title(kind, Modifier.padding(16.dp), 19) }
-                    itemsIndexed(list) { i, s -> ShelfRow(s, i) { nav.open(s, vm) } }
+                    item(contentType = "Heading") { Title(kind, Modifier.padding(16.dp), 19) }
+                    itemsIndexed(list, contentType = { _, _ -> "Row" }) { i, s ->
+                        ShelfRow(s, i) { nav.open(s, vm) }
+                    }
                 }
         }
 }
@@ -596,7 +599,7 @@ fun Detail(group: Shelf) {
         }
     val shelf = remember(items, group) { group.copy(items = items) }
     LazyColumn {
-        item {
+        item(contentType = "Header") {
             Column(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Tint.current, Color.Transparent))),
@@ -615,7 +618,7 @@ fun Detail(group: Shelf) {
                 PlayButtons(items)
             }
         }
-        itemsIndexed(items) { i, t ->
+        itemsIndexed(items, contentType = { _, _ -> "Row" }) { i, t ->
             ShelfRow(t.row(), i) { vm.play(items, i, explicit = group.kind == "Playlists") }
         }
     }
