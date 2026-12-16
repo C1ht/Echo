@@ -43,6 +43,7 @@ class BackupTest {
             Keys.gapless to false,
             Keys.hiddenHome to setOf("Recents", "Rediscover"),
             Keys.appIcon to "Vinyl",
+            Keys.whitelist to true,
             longPreferencesKey("someLong") to 42L,
         )
 
@@ -103,6 +104,7 @@ class BackupTest {
         assertEquals(setOf("Recents", "Rediscover"), settings[Keys.hiddenHome])
         assertEquals(42L, settings[longPreferencesKey("someLong")])
         assertNull("Launcher icon is device state", settings[Keys.appIcon])
+        assertNull("Folder rules are not restored", settings[Keys.whitelist])
         assertEquals(1, report.restored["playlists"])
         assertEquals(2, report.restored["plays"])
         assertTrue(report.skipped.isEmpty())
@@ -146,6 +148,26 @@ class BackupTest {
         assertEquals(1, report.skipped["history"])
         assertEquals(1, report.skipped["progress"])
         assertTrue(report.message.contains("Skipped"))
+    }
+
+    @Test
+    fun keepsPlaylistsThatShareAName() = runBlocking {
+        val source = database().library()
+        seed(source)
+        val older = source.restorePlaylist(Playlist(name = "Road", created = 1))
+        source.restoreEntries(listOf(Entry(older, 0, "/music/c.mp3")))
+        val json = BackupEngine(source).export(emptyPreferences())
+        val target = database().library()
+        target.synchronize(
+            listOf(track("/music/a.mp3"), track("/music/b.mp3"), track("/music/c.mp3")),
+            emptyMap(),
+            emptyList(),
+        )
+        restore(target, json, mutablePreferencesOf())
+        assertEquals(listOf("Road", "Road"), target.allPlaylists().map { it.name })
+        restore(target, json, mutablePreferencesOf())
+        assertEquals(2, target.allPlaylists().size)
+        assertEquals(4, target.allEntries().size)
     }
 
     @Test

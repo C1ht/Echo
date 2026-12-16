@@ -16,8 +16,11 @@ object BackupFormat {
     const val NAME = "echo-backup"
     const val VERSION = 1
 
-    /** Preferences that describe this device rather than the listener, so restore skips them. */
-    val deviceOnly = setOf("appIcon")
+    /**
+     * Preferences tied to this device, so restore skips them: the launcher alias, and the folder
+     * whitelist, which would hide the whole library because folder rules are not backed up.
+     */
+    val deviceOnly = setOf("appIcon", "whitelist")
 
     fun preferences(prefs: Preferences): JSONArray {
         val out = JSONArray()
@@ -208,10 +211,13 @@ class BackupEngine(private val dao: LibraryDao) {
                 done("track stats")
             }
 
-            val lists = dao.allPlaylists().map { it.name.trim().lowercase() }.toHashSet()
+            // A playlist is the same one when its name and creation time match.
+            val lists =
+                dao.allPlaylists().map { it.name.trim().lowercase() to it.created }.toHashSet()
             for (row in rows("playlists")) {
                 val name = row.optString("name").trim()
-                if (name.isEmpty() || !lists.add(name.lowercase())) {
+                val created = row.optLong("created", System.currentTimeMillis())
+                if (name.isEmpty() || !lists.add(name.lowercase() to created)) {
                     skip("playlists")
                     continue
                 }
@@ -224,10 +230,7 @@ class BackupEngine(private val dao: LibraryDao) {
                 }
                 val key =
                     dao.restorePlaylist(
-                        Playlist(
-                            name = name,
-                            created = row.optLong("created", System.currentTimeMillis()),
-                        )
+                        Playlist(name = name, created = created)
                     )
                 dao.restoreEntries(ids.mapIndexed { i, id -> Entry(key, i, id) })
                 done("playlists")
