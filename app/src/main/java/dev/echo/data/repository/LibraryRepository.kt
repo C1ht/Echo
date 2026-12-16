@@ -32,8 +32,11 @@ constructor(
     private val dao: LibraryDao,
     private val scanner: Scanner,
     private val settings: Settings,
+    private val analyzer: Analyzer,
 ) {
     val recap = dao.recap()
+    val features = dao.features()
+    val history = dao.history()
     val catalog =
         combine(dao.tracks(), dao.lists(), dao.entries(), dao.progress(), dao.lyrics()) {
                 tracks,
@@ -54,7 +57,7 @@ constructor(
     val options = settings.flow
     val status = scanner.status.asStateFlow()
 
-    suspend fun refresh() = scanner.scan()
+    suspend fun refresh() = scanner.scan().also { analyzer.start() }
 
     suspend fun favorite(id: String) = dao.heart(id)
 
@@ -103,6 +106,7 @@ constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     suspend fun observe() {
+        analyzer.start()
         combine(options.map { it[Keys.automatic] != false }.distinctUntilChanged(), rules) {
                 enabled,
                 folders ->

@@ -18,6 +18,8 @@ constructor(
         files.write(uri, items, relative)
 
     val recap = repo.recap
+    val features = repo.features
+    val history = repo.history
     val catalog = repo.catalog
     val rules = repo.rules
     val options = repo.options

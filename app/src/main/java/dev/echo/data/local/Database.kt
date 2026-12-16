@@ -156,6 +156,8 @@ abstract class LibraryDao {
 
     @Query("SELECT * FROM TrackFeatures") abstract suspend fun allFeatures(): List<TrackFeatures>
 
+    @Query("SELECT * FROM PlayHistory") abstract fun history(): Flow<List<PlayHistory>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun saveFeatures(rows: List<TrackFeatures>)
 
