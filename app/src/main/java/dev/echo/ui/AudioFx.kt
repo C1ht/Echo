@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.playback.*
 import kotlin.math.roundToInt
@@ -120,7 +119,6 @@ private fun SpeedPanel() {
         Text("Play something to change its speed and pitch.", Modifier.padding(20.dp), color = Dim)
         return
     }
-    val now by vm.audio.state.collectAsStateWithLifecycle()
     val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
     val speed = prefs[key] ?: 20
     var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
@@ -147,7 +145,7 @@ private fun SpeedPanel() {
             TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) { Text("+0.05×") }
         }
         Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) { vm.set(Keys.pitch, it) }
-        LoopPanel(now)
+        LoopPanel()
         if (!t.podcast) FadeSettings()
         SilenceSettings()
         Spacer(Modifier.height(24.dp))

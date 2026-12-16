@@ -35,38 +35,57 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.domain.usecase.*
 import dev.echo.playback.Now
+import kotlinx.coroutines.flow.collectLatest
 
-/** The playback position, estimated every frame between the player's coarser updates. */
+/**
+ * The playback position, estimated every frame between the player's coarser updates. It watches
+ * [now] in an effect, so the caller does not recompose on every update; read the result as late
+ * as possible (in a leaf composable, a lambda or a click handler).
+ */
 @Composable
-fun smoothPosition(now: Now): State<Long> {
-    val position = remember { mutableLongStateOf(now.position) }
+fun smoothPosition(now: State<Now>): State<Long> {
+    val position = remember { mutableLongStateOf(now.value.position) }
     // The last update and the rate seen between updates, which follows the playback speed.
-    val last = remember { longArrayOf(now.position, SystemClock.uptimeMillis()) }
+    val last = remember { longArrayOf(now.value.position, SystemClock.uptimeMillis()) }
     val rate = remember { floatArrayOf(1f) }
-    LaunchedEffect(now.position, now.playing) {
-        val updated = SystemClock.uptimeMillis()
-        if (now.playing) rate[0] = Lrc.rate(last[0], now.position, updated - last[1], rate[0])
-        last[0] = now.position
-        last[1] = updated
-        position.longValue = now.position
-        if (now.playing)
-            while (true) {
-                withInfiniteAnimationFrameMillis {
-                    position.longValue =
-                        Lrc.extrapolate(
-                            now.position,
-                            updated,
-                            SystemClock.uptimeMillis(),
-                            true,
-                            rate[0],
-                        )
-                }
+    LaunchedEffect(now) {
+        snapshotFlow { now.value.position to now.value.playing }
+            .collectLatest { (at, playing) ->
+                val updated = SystemClock.uptimeMillis()
+                if (playing) rate[0] = Lrc.rate(last[0], at, updated - last[1], rate[0])
+                last[0] = at
+                last[1] = updated
+                position.longValue = at
+                if (playing)
+                    while (true) {
+                        withInfiniteAnimationFrameMillis {
+                            position.longValue =
+                                Lrc.extrapolate(
+                                    at,
+                                    updated,
+                                    SystemClock.uptimeMillis(),
+                                    true,
+                                    rate[0],
+                                )
+                        }
+                    }
             }
     }
     return position
 }
 
 private val taggable = listOf("mp3", "ogg", "oga", "opus", "flac")
+
+/** The running timestamp in the sync bar; the only part of the editor that updates per frame. */
+@Composable
+private fun StampClock(here: Boolean, position: () -> Long, modifier: Modifier) {
+    Text(
+        if (here) Lrc.stamp(position()) else "Play this song to stamp lines",
+        modifier,
+        fontWeight = FontWeight.Bold,
+        fontSize = if (here) 18.sp else 14.sp,
+    )
+}
 
 /** Tap-to-sync editor: paste plain lyrics, play the track and stamp each line as it starts. */
 @Composable
@@ -102,10 +121,13 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     var preview by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val now by vm.audio.state.collectAsStateWithLifecycle()
-    val position by smoothPosition(now)
+    val now = vm.audio.state.collectAsStateWithLifecycle()
+    // Read only in StampClock, the preview target and click handlers, so the editor does not
+    // recompose every frame while the song plays.
+    val position = smoothPosition(now)
     // The position only belongs to this track while it is the one playing.
-    val here = now.id == t.id
+    val here by remember(t.id) { derivedStateOf { now.value.id == t.id } }
+    val playing by now.select { it.playing }
     val list = rememberLazyListState()
 
     fun lrc() = Lrc.build(times.zip(lines))
@@ -203,10 +225,15 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
         if (!busy) if (syncing) syncing = false else close()
     }
     BackHandler(onBack = ::back)
-    val target =
-        if (preview && here)
-            times.indices.lastOrNull { (times[it] ?: Long.MAX_VALUE) <= position } ?: -1
-        else cursor
+    val target by
+        remember(times) {
+            derivedStateOf {
+                if (preview && here)
+                    times.indices.lastOrNull { (times[it] ?: Long.MAX_VALUE) <= position.value }
+                        ?: -1
+                else cursor
+            }
+        }
     LaunchedEffect(target, syncing) {
         if (syncing && target in lines.indices)
             list.animateScrollToItem((target - 2).coerceAtLeast(0))
@@ -252,20 +279,15 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Btn(Icons.Rounded.Replay5, "Back 5 seconds") {
-                    if (here) vm.audio.seek(position - 5000)
+                    if (here) vm.audio.seek(position.value - 5000)
                 }
                 Btn(
-                    if (now.playing && here) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playing && here) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     "Play or pause",
                 ) {
                     if (here) vm.audio.toggle()
                 }
-                Text(
-                    if (here) Lrc.stamp(position) else "Play this song to stamp lines",
-                    Modifier.weight(1f),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = if (here) 18.sp else 14.sp,
-                )
+                StampClock(here, { position.value }, Modifier.weight(1f))
                 FilterChip(preview, { preview = !preview }, { Text("Preview") }, enabled = here)
             }
             LazyColumn(
@@ -357,7 +379,7 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
                 Button(
                     enabled = here && cursor in lines.indices,
                     onClick = {
-                        times[cursor] = position
+                        times[cursor] = position.value
                         cursor++
                     },
                     modifier = Modifier.weight(1f).height(72.dp),

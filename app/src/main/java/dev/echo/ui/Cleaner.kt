@@ -48,12 +48,16 @@ fun CleanerScreen(close: () -> Unit) {
                         .sortedBy { it.track.title.lowercase() }
                 }
         }
-    val skipped =
-        remember(catalog) {
-            catalog.tracks.count {
-                it.available && !writable(it.path) && EditTags.cleanup(it).isNotEmpty()
+    // Runs the cleanup rules over the library, so keep it off the main thread like proposals.
+    var skipped by remember { mutableIntStateOf(0) }
+    LaunchedEffect(catalog) {
+        skipped =
+            withContext(Dispatchers.Default) {
+                catalog.tracks.count {
+                    it.available && !writable(it.path) && EditTags.cleanup(it).isNotEmpty()
+                }
             }
-        }
+    }
     var selected by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(proposals) {
         if (selected == null) proposals?.let { list -> selected = list.map { it.track.id }.toSet() }

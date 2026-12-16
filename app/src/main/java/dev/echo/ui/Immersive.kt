@@ -24,7 +24,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.data.repository.LoopAction
 import dev.echo.domain.usecase.row
-import dev.echo.playback.Now
 import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -136,6 +135,8 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
     var seekNote by remember(t.id) { mutableIntStateOf(0) }
     var seekPulse by remember(t.id) { mutableIntStateOf(0) }
     val seekAlpha = remember(t.id) { Animatable(0f) }
+    // Read the fade in composition only as shown or hidden; the alpha itself is a layer property.
+    val seekShown by remember(seekAlpha) { derivedStateOf { seekAlpha.value > 0f } }
     LaunchedEffect(seekPulse) {
         if (seekPulse > 0) {
             seekAlpha.snapTo(1f)
@@ -226,7 +227,7 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
                 },
                 tint = Color.White,
             )
-        if (seekNote != 0 && seekAlpha.value > 0f)
+        if (seekNote != 0 && seekShown)
             Text(
                 (if (seekNote < 0) "−" else "+") + "${abs(seekNote)} s",
                 Modifier.align(if (seekNote < 0) Alignment.CenterStart else Alignment.CenterEnd)
@@ -312,10 +313,13 @@ fun NextCard() {
 }
 
 @Composable
-fun LoopPanel(now: Now) {
+fun LoopPanel() {
     val audio = VM.current.audio
-    val marker = now.loop
-    val ready = marker != null && now.position - marker.start >= 500
+    // Only the loop and whether B can be set are read, so position updates skip this panel.
+    val now = audio.state.collectAsStateWithLifecycle()
+    val loop by now.select { it.loop }
+    val marker = loop
+    val ready by now.select { it.loop.let { m -> m != null && it.position - m.start >= 500 } }
     Section("Repeat a section")
     Text(
         if (marker == null) "Set A at the start, then seek or play to B."

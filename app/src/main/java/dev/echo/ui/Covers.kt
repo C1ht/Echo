@@ -25,6 +25,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.echo.data.local.*
 import dev.echo.domain.usecase.Shelf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class Sleeve(val top: Color, val bottom: Color, val icon: ImageVector)
 
@@ -195,7 +197,10 @@ fun SoftCover(t: Track, modifier: Modifier, opacity: Float) {
     LaunchedEffect(t.art) {
         image =
             t.art.bitmap(context, 160)?.let {
-                android.graphics.Bitmap.createScaledBitmap(it, 18, 18, true).asImageBitmap()
+                // Filtering a cover of up to 512 px down to 18 px is CPU work; keep it off main.
+                withContext(Dispatchers.Default) {
+                    android.graphics.Bitmap.createScaledBitmap(it, 18, 18, true).asImageBitmap()
+                }
             }
     }
     val source = image
