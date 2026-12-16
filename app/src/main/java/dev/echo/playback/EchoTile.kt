@@ -7,6 +7,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dagger.hilt.android.EntryPointAccessors
 import dev.echo.MainActivity
+import dev.echo.data.local.Track
 import dev.echo.widget.WidgetDependencies
 import dev.echo.widget.sendPlayback
 import dev.echo.widget.widgetNow
@@ -75,15 +76,31 @@ class EchoTile : TileService() {
     private suspend fun refresh() {
         val now = widgetNow()
         val tile = qsTile ?: return
+        val look = TileLook.of(now.track, now.playing)
         tile.label = "Echo"
-        tile.state =
-            if (now.track != null && now.playing) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        val detail =
-            now.track?.let { "${it.title} · ${it.artist}" } ?: "Nothing queued · Tap to open"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = detail
-        tile.contentDescription =
-            if (now.track == null) "Echo, nothing queued"
-            else "Echo, ${if (now.playing) "playing" else "paused"}: $detail"
+        tile.state = look.state
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = look.subtitle
+        tile.contentDescription = look.description
         tile.updateTile()
+    }
+}
+
+/** What the tile shows for a track and play state. */
+data class TileLook(val state: Int, val subtitle: String, val description: String) {
+    companion object {
+        fun of(track: Track?, playing: Boolean): TileLook {
+            if (track == null)
+                return TileLook(
+                    Tile.STATE_INACTIVE,
+                    "Nothing queued · Tap to open",
+                    "Echo, nothing queued",
+                )
+            val detail = "${track.title} · ${track.artist}"
+            return TileLook(
+                if (playing) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE,
+                detail,
+                "Echo, ${if (playing) "playing" else "paused"}: $detail",
+            )
+        }
     }
 }
