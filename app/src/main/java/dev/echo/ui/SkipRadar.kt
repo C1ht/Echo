@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -235,8 +236,9 @@ private fun RadarCard(item: Skipped, modifier: Modifier, hint: Float = 0f) {
             .background(Raised)
             .padding(18.dp)
     ) {
-        Box {
-            Art(item.track, Modifier.fillMaxWidth().aspectRatio(1f), 20)
+        // The art shrinks first, so the title and skip count always fit on small screens.
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Art(item.track, Modifier.aspectRatio(1f), 20)
             val label = if (hint > .08f) "Keep" else if (hint < -.08f) "Delete" else null
             if (label != null)
                 Text(
@@ -280,10 +282,14 @@ fun rememberDeleter(): (Track) -> Unit {
     val vm = VM.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<Track?>(null) }
+    val db = DB.current
+    // Saved, so a system dialog result still lands after the activity is recreated.
+    var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    // If the track left the catalog meanwhile, the rescan has already dropped it from the radar.
+    fun pending() = pendingId?.let { db.index[it] }
     var confirm by remember { mutableStateOf<Track?>(null) }
     fun finish(t: Track, deleted: Boolean) {
-        pending = null
+        pendingId = null
         if (deleted) {
             vm.deleted(t)
             vm.messages.tryEmit("Deleted ${t.title}")
@@ -294,14 +300,18 @@ fun rememberDeleter(): (Track) -> Unit {
             is Removal.Done -> finish(t, true)
             is Removal.Ask -> retry(result.sender)
             is Removal.Failed -> {
-                pending = null
+                pendingId = null
                 vm.messages.tryEmit(result.reason)
             }
         }
     }
     val system =
         rememberLauncherForActivityResult(StartIntentSenderForResult()) { result ->
-            val t = pending ?: return@rememberLauncherForActivityResult
+            val t = pending()
+            if (t == null) {
+                pendingId = null
+                return@rememberLauncherForActivityResult
+            }
             if (result.resultCode != Activity.RESULT_OK) finish(t, false)
             else if (Build.VERSION.SDK_INT >= 30) finish(t, true)
             // Android 10 granted access to this one file; delete it now.
@@ -310,10 +320,14 @@ fun rememberDeleter(): (Track) -> Unit {
     fun ask(sender: IntentSender) = system.launch(IntentSenderRequest.Builder(sender).build())
     val permission =
         rememberLauncherForActivityResult(RequestPermission()) { granted ->
-            val t = pending ?: return@rememberLauncherForActivityResult
+            val t = pending()
+            if (t == null) {
+                pendingId = null
+                return@rememberLauncherForActivityResult
+            }
             if (granted) scope.launch { attempt(t, ::ask) }
             else {
-                pending = null
+                pendingId = null
                 vm.messages.tryEmit("Echo needs storage access to delete files")
             }
         }
@@ -326,7 +340,7 @@ fun rememberDeleter(): (Track) -> Unit {
                 TextButton(
                     onClick = {
                         confirm = null
-                        pending = t
+                        pendingId = t.id
                         val legacy =
                             Build.VERSION.SDK_INT <= 28 && Uri.parse(t.uri).authority == "media"
                         if (
@@ -348,9 +362,9 @@ fun rememberDeleter(): (Track) -> Unit {
     }
     return { t ->
         val uri = Uri.parse(t.uri)
-        if (pending == null) {
+        if (pendingId == null) {
             if (Build.VERSION.SDK_INT >= 30 && uri.authority == MediaStore.AUTHORITY) {
-                pending = t
+                pendingId = t.id
                 runCatching {
                         ask(
                             MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
@@ -358,7 +372,7 @@ fun rememberDeleter(): (Track) -> Unit {
                         )
                     }
                     .onFailure {
-                        pending = null
+                        pendingId = null
                         vm.messages.tryEmit("Could not delete ${t.title}")
                     }
             } else confirm = t
