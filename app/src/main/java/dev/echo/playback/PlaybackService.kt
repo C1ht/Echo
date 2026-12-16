@@ -131,10 +131,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             bridge.state
                 .map { it.id to it.playing }
                 .distinctUntilChanged()
-                .collect { runCatching { EchoWidget().updateAll(this@PlaybackService) } }
+                .collect {
+                    runCatching { EchoWidget().updateAll(this@PlaybackService) }
+                    runCatching {
+                        dev.echo.widget.TurntableWidget().updateAll(this@PlaybackService)
+                    }
+                }
         }
         scope.launch {
             repository.options.collect {
+                if (
+                    prefs[Keys.fade] != it[Keys.fade] ||
+                        prefs[Keys.musicSpeed] != it[Keys.musicSpeed] ||
+                        prefs[Keys.gapless] != it[Keys.gapless]
+                )
+                    crossfade.cancel()
                 prefs = it
                 configure()
             }
@@ -168,7 +179,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         scope.launch {
             while (isActive) {
                 tick()
-                val remaining = player.duration - player.currentPosition
+                val remaining =
+                    ((player.duration - player.currentPosition) / player.playbackParameters.speed)
+                        .toLong()
                 delay(
                     when {
                         !player.isPlaying -> 300L
@@ -222,8 +235,8 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         val t = current
         val speed =
             if (t?.podcast == true) (prefs[Keys.speed(t.folder)] ?: 20).coerceIn(10, 60) / 20f
-            else 1f
-        player.playbackParameters = PlaybackParameters(speed, 1f)
+            else (prefs[Keys.musicSpeed] ?: 20).coerceIn(10, 60) / 20f
+        player.playbackParameters = PlaybackParameters(speed, pitchRatio(prefs[Keys.pitch] ?: 0))
         // DefaultAudioSink's processor chain routes this to SilenceSkippingAudioProcessor.
         player.skipSilenceEnabled = prefs[Keys.silence] == true
     }
@@ -231,6 +244,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
         val left = player.duration - player.currentPosition
+        val realTimeLeft = (left / player.playbackParameters.speed).toLong()
         val remaining =
             when {
                 deadline < 0 && player.duration > 0 ->
@@ -252,10 +266,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 target != null &&
                 player.isPlaying &&
                 deadline >= 0 &&
-                left in 1..14500 &&
+                realTimeLeft in 1..14500 &&
                 (prefs[Keys.fade] ?: 0) > 0
         ) {
-            val swap = crossfade.tick(player, left, t, target, prefs, normal, timer)
+            val swap = crossfade.tick(player, realTimeLeft, t, target, prefs, normal, timer)
             if (swap != null) {
                 val old = player
                 old.removeListener(this)
@@ -302,7 +316,24 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         writes.trySend { db.save(value) }
     }
 
+    private var measured: String? = null
+    private var measuredAt = 0L
+
+    // Count one wall-clock interval, even when two decoders overlap or the user seeks.
+    private fun measure() {
+        val now = SystemClock.elapsedRealtime()
+        val previous = measured
+        val delta = now - measuredAt
+        if (previous != null && delta > 0) {
+            val month = java.time.YearMonth.now().toString()
+            writes.trySend { db.listened(previous, month, delta) }
+        }
+        measuredAt = now
+        measured = if (player.isPlaying) player.currentMediaItem?.mediaId else null
+    }
+
     private fun store() {
+        measure()
         lastSave = SystemClock.elapsedRealtime()
         val ids = queue
         val index = player.currentMediaItemIndex
@@ -317,6 +348,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     private fun count() {
+        measure()
         if (pendingCount && player.isPlaying) {
             val id = player.currentMediaItem?.mediaId ?: return
             pendingCount = false

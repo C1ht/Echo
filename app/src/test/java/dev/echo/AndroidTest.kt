@@ -10,6 +10,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.room.Room
 import dev.echo.data.local.*
 import dev.echo.playback.PlaybackService
+import dev.echo.playback.item
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -26,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class AndroidTest {
+    private lateinit var playback: PlaybackService
     @get:Rule(order = 0)
     val media: ExternalResource =
         object : ExternalResource() {
@@ -40,6 +42,7 @@ class AndroidTest {
                 val name = ComponentName(context, PlaybackService::class.java)
                 val intent = Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(name)
                 service = Robolectric.buildService(PlaybackService::class.java, intent).create()
+                playback = service.get()
                 shadowOf(context)
                     .setComponentNameAndServiceForBindService(name, service.get().onBind(intent))
             }
@@ -78,6 +81,101 @@ class AndroidTest {
         compose.onNodeWithText("Favorites").assertExists()
     }
 
+    private fun sample() =
+        Track(
+            "a",
+            "u",
+            "/a",
+            "/",
+            "title",
+            "artist",
+            "album",
+            "artist",
+            "album",
+            1,
+            1,
+            2026,
+            "",
+            60000,
+            0,
+            "",
+            "FLAC",
+            900,
+            48000,
+            24,
+            null,
+            null,
+            false,
+            null,
+            null,
+        )
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun playerStylesLyricsAndRecap() {
+        val track =
+            sample()
+                .copy(
+                    title = "Morning Light",
+                    artist = "Northern Skies",
+                    album = "After Hours",
+                    uri = "file:///music/example.flac",
+                )
+        compose.waitForIdle()
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.db.synchronize(
+                listOf(track),
+                mapOf(track.id to "[00:00.00]First <00:01.00>verse\n[00:04.25]Another line"),
+                emptyList(),
+            )
+            playback.db.played(track.id, System.currentTimeMillis())
+            playback.db.listened(track.id, java.time.YearMonth.now().toString(), 84000)
+        }
+        compose.runOnIdle {
+            playback.player.setMediaItem(track.item())
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350))
+            assertEquals(track.id, playback.bridge.state.value.id)
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Echo Wrapped").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Top tracks").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Top artists").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        for ((style, theme) in
+            listOf(
+                "Liquid Glass" to "Light",
+                "SoundCloud" to "Dark",
+                "Classic" to "AMOLED",
+                "Expressive" to "Artwork",
+            )) {
+            runBlocking {
+                playback.repository.set(Keys.style, style)
+                playback.repository.set(Keys.theme, theme)
+            }
+            compose.onNodeWithTag("mini").performClick()
+            compose.onNodeWithContentDescription("Minimize").assertExists()
+            if (style == "Expressive") {
+                compose.onNodeWithContentDescription("Previous").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Next").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Lyrics").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("Share lyric card").performClick()
+                compose.onNodeWithText("Share PNG · 1").assertExists()
+                compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+                compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+                compose.onNodeWithContentDescription("Audio").performScrollTo().performClick()
+                compose.onNodeWithText("Pitch · semitones").assertExists()
+                compose.onNodeWithText("Equalizer & ReplayGain").performScrollTo().performClick()
+                compose.onNodeWithText("16.0k").performScrollTo().assertExists()
+            } else compose.onNodeWithContentDescription("Minimize").performClick()
+        }
+    }
+
     @Test
     fun scanPreservesState() {
         val db =
@@ -87,34 +185,7 @@ class AndroidTest {
         try {
             runBlocking {
                 val dao = db.library()
-                val track =
-                    Track(
-                        "a",
-                        "u",
-                        "/a",
-                        "/",
-                        "title",
-                        "artist",
-                        "album",
-                        "artist",
-                        "album",
-                        1,
-                        1,
-                        2026,
-                        "",
-                        60000,
-                        0,
-                        "",
-                        "FLAC",
-                        900,
-                        48000,
-                        24,
-                        null,
-                        null,
-                        false,
-                        null,
-                        null,
-                    )
+                val track = sample()
                 dao.synchronize(listOf(track), mapOf("a" to "Line"), emptyList())
                 dao.heart("a")
                 dao.played("a", 1234)

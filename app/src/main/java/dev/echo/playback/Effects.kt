@@ -6,15 +6,18 @@ import androidx.datastore.preferences.core.Preferences
 import dev.echo.data.local.*
 import kotlin.math.*
 
-val frequencies = listOf(60, 150, 400, 1000, 2500, 6000, 14000)
+val frequencies = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
 val presets =
     linkedMapOf(
-        "Flat" to List(7) { 0 },
-        "Bass Boost" to listOf(6, 5, 2, 0, 0, 0, 0),
-        "Treble Boost" to listOf(0, 0, 0, 1, 3, 5, 6),
-        "Vocal" to listOf(-3, -2, 1, 3, 4, 2, 0),
-        "Rock" to listOf(5, 3, -1, -2, 1, 4, 5),
-        "Electronic" to listOf(6, 4, 0, 1, -1, 3, 5),
+        "Flat" to List(10) { 0 },
+        "Bass Boost" to listOf(6, 6, 5, 3, 1, 0, 0, 0, 0, 0),
+        "Treble Boost" to listOf(0, 0, 0, 0, 0, 1, 2, 4, 5, 6),
+        "Vocal" to listOf(-4, -3, -2, 0, 2, 3, 4, 3, 1, 0),
+        "Rock" to listOf(4, 5, 3, 0, -2, -2, 1, 3, 4, 5),
+        "Electronic" to listOf(6, 5, 4, 1, 0, 1, -1, 2, 4, 5),
+        "Jazz" to listOf(3, 3, 1, 2, -1, -1, 0, 2, 3, 4),
+        "Classical" to listOf(3, 2, 2, 1, 0, 0, 0, 1, 2, 3),
+        "Hip-hop" to listOf(5, 5, 3, 1, -1, 0, 1, 2, 3, 2),
     )
 
 fun Preferences.levels(): List<Int> =
@@ -22,8 +25,32 @@ fun Preferences.levels(): List<Int> =
         ?: this[Keys.bands]
             ?.split(",")
             ?.mapNotNull { it.toIntOrNull()?.coerceIn(-12, 12) }
-            ?.takeIf { it.size == 7 }
+            ?.let { values ->
+                when (values.size) {
+                    10 -> values
+                    7 ->
+                        frequencies.map {
+                            interpolate(
+                                    listOf(60, 150, 400, 1000, 2500, 6000, 14000),
+                                    values,
+                                    it.toFloat(),
+                                )
+                                .roundToInt()
+                        }
+                    else -> null
+                }
+            }
         ?: presets.getValue("Flat")
+
+private fun interpolate(hz: List<Int>, gains: List<Int>, freq: Float): Float {
+    val hi = hz.indexOfFirst { it >= freq }
+    if (hi < 0) return gains.last().toFloat()
+    if (hi == 0) return gains.first().toFloat()
+    val mix = ln(freq / hz[hi - 1]) / ln(hz[hi].toFloat() / hz[hi - 1])
+    return gains[hi - 1] + mix * (gains[hi] - gains[hi - 1])
+}
+
+fun pitchRatio(semitones: Int) = 2.0.pow(semitones.coerceIn(-12, 12) / 12.0).toFloat()
 
 fun gainDb(t: Track?, p: Preferences): Float {
     val replay =
@@ -59,7 +86,7 @@ class Effects {
                                     0,
                                     2,
                                     true,
-                                    7,
+                                    frequencies.size,
                                     false,
                                     0,
                                     false,
@@ -89,8 +116,7 @@ class Effects {
             val range = eq.bandLevelRange
             repeat(eq.numberOfBands.toInt()) { i ->
                 val freq = eq.getCenterFreq(i.toShort()) / 1000f
-                val band = frequencies.indices.minBy { abs(ln(freq / frequencies[it])) }
-                val level = (levels[band] + max(db, 0f)) * 100
+                val level = (interpolate(frequencies, levels, freq) + max(db, 0f)) * 100
                 eq.setBandLevel(
                     i.toShort(),
                     level.toInt().coerceIn(range[0].toInt(), range[1].toInt()).toShort(),

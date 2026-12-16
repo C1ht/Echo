@@ -163,7 +163,28 @@ fun SettingsScreen() {
                 }
             }
             Section("Appearance")
-            Toggle("Pure OLED black", Keys.oled)
+            Choices(listOf("Artwork", "Light", "Dark", "AMOLED"), prefs.themeName()) {
+                vm.set(Keys.theme, it)
+            }
+            Section("Player style")
+            Choices(
+                listOf("Expressive", "Liquid Glass", "SoundCloud", "Classic"),
+                prefs.playerStyle(),
+            ) {
+                vm.set(Keys.style, it)
+            }
+            if (prefs.playerStyle() != "Liquid Glass") Toggle("Blurred artwork", Keys.blur)
+            Text(
+                when (prefs.playerStyle()) {
+                    "Expressive" -> "Rounded cover · animated wave"
+                    "Liquid Glass" -> "Always blurred · translucent controls"
+                    "SoundCloud" -> "Audio waveform · drag to seek"
+                    else -> "Classic Material 3 · straight seek bar"
+                },
+                Modifier.padding(top = 6.dp, bottom = 16.dp),
+                fontSize = 14.sp,
+                color = Dim,
+            )
             OutlinedTextField(
                 accent,
                 {
@@ -183,6 +204,7 @@ fun SettingsScreen() {
                 }
                 TextButton(
                     onClick = {
+                        vm.set(Keys.theme, "Artwork")
                         accent = ""
                         vm.set(Keys.accent, "")
                     }
@@ -192,7 +214,7 @@ fun SettingsScreen() {
             }
             Section("Playback")
             Toggle("Gapless albums", Keys.gapless, true)
-            Adjust("Crossfade · seconds", prefs[Keys.fade] ?: 0, 0..12) { vm.set(Keys.fade, it) }
+            FadeSettings()
             Toggle("Skip silence", Keys.silence)
             OutlinedButton(onClick = { nav.sheet = "Equalizer" }) { Text("Equalizer & ReplayGain") }
             Section("Podcasts")
@@ -344,6 +366,51 @@ fun TagScreen(t: Track) {
                     singleLine = key != "LYRICS",
                     minLines = if (key == "LYRICS") 5 else 1,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun FadeSettings() {
+    val prefs = Pref.current
+    val vm = VM.current
+    Adjust("Crossfade · seconds", prefs[Keys.fade] ?: 0, 0..12) { vm.set(Keys.fade, it) }
+    if ((prefs[Keys.fade] ?: 0) > 0) {
+        Chips(listOf("Equal power", "DJ", "Linear"), prefs[Keys.curve] ?: "Equal power") {
+            vm.set(Keys.curve, it)
+        }
+        if (prefs[Keys.gapless] != false) Label("Gapless albums skip crossfade")
+    }
+}
+
+@Composable
+private fun Choices(options: List<String>, selected: String, set: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { value ->
+                    Surface(
+                        selected = value == selected,
+                        onClick = { set(value) },
+                        modifier = Modifier.weight(1f),
+                        shape = CardShape,
+                        color = if (value == selected) Accent else Raised,
+                        contentColor = if (value == selected) OnAccent else Ink,
+                    ) {
+                        Text(
+                            when (value) {
+                                "Artwork" -> "Dynamic artwork"
+                                "AMOLED" -> "AMOLED black"
+                                else -> value
+                            },
+                            Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
             }
         }
     }

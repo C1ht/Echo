@@ -81,24 +81,34 @@ class WidgetAction : ActionCallback {
     }
 }
 
-class EchoWidget : GlanceAppWidget() {
+class TurntableReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget = TurntableWidget()
+}
+
+class TurntableWidget : EchoWidget(true)
+
+open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val dependencies = context.dependencies()
         val state = dependencies.playback().state.value
         val dao = dependencies.dao()
         val key = state.id ?: dao.transport()?.let { JSONArray(it.queue).optString(it.index) }
         val track = key?.let { dao.get(it) }
-        val bitmap = track?.art?.bitmap(context, 96)
+        val art = track?.art?.bitmap(context, if (vinyl) 160 else 96)
         val playing = dependencies.playback().service != null && state.playing
+        val bitmap = if (vinyl) turntable(art, playing) else art
         provideContent {
             Row(
-                GlanceModifier.fillMaxSize().background(Color(0xff181818)).padding(10.dp),
+                GlanceModifier.fillMaxSize()
+                    .background(Color(if (vinyl) 0xff241e2c else 0xff181818))
+                    .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(
                     if (bitmap == null) ImageProvider(R.drawable.echo) else ImageProvider(bitmap),
                     "Open Echo",
-                    GlanceModifier.size(54.dp).clickable(actionStartActivity<MainActivity>()),
+                    GlanceModifier.size(if (vinyl) 76.dp else 54.dp)
+                        .clickable(actionStartActivity<MainActivity>()),
                     contentScale = ContentScale.Crop,
                 )
                 Column(

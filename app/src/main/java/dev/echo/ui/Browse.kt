@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -83,7 +84,12 @@ fun Home() {
     LaunchedEffect(db, filter) { sections = withContext(Dispatchers.Default) { db.home(filter) } }
     val scan by vm.scan.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-        item { Top("Home") { Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true } } }
+        item {
+            Top("Home") {
+                Btn(Icons.Rounded.Insights, "Echo Wrapped") { nav.wrapped = true }
+                Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
+            }
+        }
         item { Chips(listOf("All", "Music", "Podcasts"), filter) { filter = it } }
         if (scan.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         if (db.tracks.isEmpty()) item { Welcome() }
@@ -188,7 +194,7 @@ fun Welcome() {
             if (scan.busy) "Scanning · ${scan.count} files"
             else "Add music or podcast folders, or scan the audio library on this device.",
             Modifier.padding(vertical = 13.dp),
-            color = Color.White.copy(0.82f),
+            color = Ink.copy(0.82f),
         )
         Button(onClick = { nav.settings = true }) { Text("Set up library") }
         AccessButton()

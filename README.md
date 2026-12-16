@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk"><img src="docs/media/download.svg" width="260" alt="Download Echo APK"></a><br>
-  <sub>Version 1.0 · Android 8.0+ · 28.8 MiB · Debug build for testing</sub>
+  <sub>Version 1.1 · Android 8.0+ · 27.7 MiB · Debug build for testing</sub>
 </p>
 
 <p align="center">
@@ -26,6 +26,10 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 
 | When you want to… | Try this in Echo |
 | --- | --- |
+| **Choose a player** | Try Expressive, Liquid Glass, a waveform scrubber or Classic in [Settings](GUIDE.md#personalize-echo). |
+| **Share a lyric** | Select lines and send a PNG with the song title, artist and cover. |
+| **Revisit your month** | Open Echo Wrapped from Home for listening minutes, top artists and tracks. |
+| **Shape the sound** | Adjust ten EQ bands, choose a genre preset, or change speed and pitch independently. |
 | **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
 | **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it, or adjust the sync in half-second steps. |
 | **Catch up on a show** | Set a speed for each podcast folder, skip silence, and let Echo queue the next unplayed episode. |
@@ -52,10 +56,10 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 <details>
 <summary>Verify the download</summary>
 
-The SHA-256 checksum for the version 1.0 debug APK is
+The SHA-256 checksum for the version 1.1 debug APK is
 
 ```text
-2c3c1ecd8c3d12d117429847cc17163681bcbf5c31f83a95739a587216d7a8d7
+bc2b97d8d7798accfdb84b4e36489bb6f5d87e2779bc4ba3caa0d68b21a90702
 ```
 
 </details>

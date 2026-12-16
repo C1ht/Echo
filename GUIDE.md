@@ -13,6 +13,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The debug build uses Android's development signing key. Keep a separate private signing key for distribution. Review the decoder license below before redistributing binaries.
 
+## Updating from 1.0
+
+Install the signed 1.1 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Echo adds a monthly listening-time table on first launch and leaves the 1.0 tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
+
 ## Library setup
 
 1. Use **Allow device audio** for audio indexed by MediaStore. On Android 13 and later this requests READ_MEDIA_AUDIO. Earlier versions request READ_EXTERNAL_STORAGE.
@@ -21,9 +25,27 @@ The debug build uses Android's development signing key. Keep a separate private 
 4. App startup and content changes while the library observer is running trigger incremental scans when automatic scanning is enabled. **Rescan library** checks source and sidecar timestamps. Unavailable entries keep their play counts, playlists and resume data. Moving a file to a new path gives it a new identity.
 5. The Home feed uses only actual library data. Sections appear as matching content becomes available. Tap an item to play or open it, or long-press for options.
 
+## Personalize Echo
+
+In **Settings → Appearance**, choose Dynamic artwork, Light, Dark or AMOLED black. Artwork mode derives its palette from the playing track. A fixed accent changes the highlights. The blurred backdrop applies to the player and lyrics. Liquid Glass always uses blur.
+
+| Player style | What changes |
+| --- | --- |
+| Expressive | A large rounded cover, spring-loaded controls and a progress wave that settles on pause |
+| Liquid Glass | Blurred cover art, centered titles and translucent buttons |
+| SoundCloud | A seekable waveform derived from PCM samples on the device |
+| Classic | A compact Material 3 transport with a conventional slider |
+
+The waveform appears after Android decodes the audio locally. For files longer than ten minutes Echo samples short windows across the track. The ordinary slider stays available while loading and for formats unsupported by the device's waveform decoder. Playback may still work through the bundled FFmpeg extension.
+
 ## Controls
 
 - Swipe the mini-player or artwork sideways to change tracks. Tap the mini-player or swipe up to expand. Drag the top of the player down to minimize.
+- Tap the sliders icon in Now Playing for speed, pitch (±12 semitones), silence skipping and **Equalizer & ReplayGain**. Music speed and per-folder spoken-word speed range from 0.5× to 3×. Pitch applies across the library. DynamicsProcessing provides ten bands on supported devices. Older devices map the curve to their available hardware bands.
+- Set crossfade from 0 to 12 seconds. Equal power balances both tracks, DJ keeps each track louder toward its end of the transition, and Linear changes both volumes at a constant rate. Podcast episodes and gapless album transitions skip the overlap.
+- Open lyrics and tap Share to select up to eight lines. **Share PNG** opens the Android share sheet with a locally generated image. Echo grants the chosen app temporary access to that image.
+- Open **Echo Wrapped** using the chart on Home. Select a month or All time to see the top ten tracks and artists ranked by plays. The total counts actual playback time, excluding pauses, buffering and skipped sections. Listening minutes start with version 1.1. Older play counts still contribute to rankings.
+- Add **Echo Turntable** from the Android widget picker. The arm moves onto the record during playback. Tap the cover to open Echo.
 - Open the queue below the transport controls. Drag the handle to reorder, swipe a row to remove, or tap a row to play. Long-press tracks or album tiles for Play next and Add to queue.
 - Playing an episode queues the remaining unplayed episodes in the same folder in filename order, wrapping to earlier unplayed episodes. Speed is stored by folder. Playback that reaches 95% marks a show episode complete.
 - The lyric view uses the matching .lrc file before embedded text. Positive offsets delay highlighting. Tap timed lines to seek. Sidecars continue to override embedded edits.

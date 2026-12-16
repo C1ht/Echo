@@ -106,13 +106,14 @@ fun Sheets(name: String) {
                     }
                 }
             }
-            "Speed" ->
+            "Speed",
+            "Audio" ->
                 if (t != null) {
-                    val key = Keys.speed(t.folder)
+                    val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
                     val speed = prefs[key] ?: 20
                     var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
-                    Column(Modifier.padding(20.dp)) {
-                        Label(t.folder)
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Label(if (t.podcast) "Speed · " + t.folder else "Music speed")
                         Title("${draft.roundToInt()/20f}×")
                         Slider(
                             draft,
@@ -125,10 +126,25 @@ fun Sheets(name: String) {
                             TextButton(onClick = { vm.set(key, (speed - 1).coerceAtLeast(10)) }) {
                                 Text("−0.05×")
                             }
-                            TextButton(onClick = { vm.set(key, 20) }) { Text("Reset") }
+                            TextButton(
+                                onClick = {
+                                    vm.set(key, 20)
+                                    vm.set(Keys.pitch, 0)
+                                }
+                            ) {
+                                Text("Reset")
+                            }
                             TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) {
                                 Text("+0.05×")
                             }
+                        }
+                        Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) {
+                            vm.set(Keys.pitch, it)
+                        }
+                        if (!t.podcast) FadeSettings()
+                        Toggle("Skip silence", Keys.silence)
+                        OutlinedButton(onClick = { nav.sheet = "Equalizer" }) {
+                            Text("Equalizer & ReplayGain")
                         }
                     }
                 }

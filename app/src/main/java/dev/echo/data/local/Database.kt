@@ -96,8 +96,42 @@ data class Transport(
     val position: Long,
 )
 
+@Entity(primaryKeys = ["trackId", "month"])
+data class Listening(val trackId: String, val month: String, val millis: Long = 0)
+
+data class MonthlyPlay(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val month: String,
+    val plays: Long,
+    val millis: Long,
+)
+
 @Dao
 abstract class LibraryDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun startMonth(row: Listening)
+
+    @Query("UPDATE Listening SET millis=millis+:delta WHERE trackId=:id AND month=:month")
+    protected abstract suspend fun addTime(id: String, month: String, delta: Long)
+
+    @Transaction
+    open suspend fun listened(id: String, month: String, delta: Long) {
+        if (delta <= 0) return
+        startMonth(Listening(id, month))
+        addTime(id, month, delta)
+    }
+
+    @Query(
+        """SELECT t.id AS trackId,t.title,t.artist,h.month,SUM(h.starts) AS plays,SUM(h.ms) AS millis
+        FROM (SELECT trackId,strftime('%Y-%m', time/1000,'unixepoch','localtime') AS month,COUNT(*) AS starts,0 AS ms
+        FROM PlayHistory GROUP BY trackId,month
+        UNION ALL SELECT trackId,month,0,millis FROM Listening) h
+        JOIN Track t ON t.id=h.trackId GROUP BY t.id,h.month ORDER BY h.month DESC"""
+    )
+    abstract fun recap(): Flow<List<MonthlyPlay>>
+
     @Query(
         "SELECT * FROM Track WHERE available ORDER BY albumId, disc, number, title COLLATE NOCASE"
     )
@@ -223,12 +257,14 @@ abstract class LibraryDao {
             Playlist::class,
             Entry::class,
             PlayHistory::class,
+            Listening::class,
             PodcastProgress::class,
             FolderRule::class,
             Lyrics::class,
             Transport::class,
         ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class EchoDb : RoomDatabase() {
     abstract fun library(): LibraryDao

@@ -9,7 +9,18 @@ import kotlinx.coroutines.flow.*
 
 private val Context.settings by preferencesDataStore("echo")
 
+fun Preferences.themeName() =
+    this[Keys.theme] ?: if (this[Keys.oled] == true) "AMOLED" else "Artwork"
+
+fun Preferences.playerStyle() = this[Keys.style] ?: "Expressive"
+
 object Keys {
+    val theme = stringPreferencesKey("theme")
+    val style = stringPreferencesKey("playerStyle")
+    val blur = booleanPreferencesKey("blur")
+    val musicSpeed = intPreferencesKey("musicSpeed")
+    val pitch = intPreferencesKey("semitones")
+    val curve = stringPreferencesKey("fadeCurve")
     val oled = booleanPreferencesKey("oled")
     val accent = stringPreferencesKey("accent")
     val gapless = booleanPreferencesKey("gapless")

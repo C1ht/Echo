@@ -45,7 +45,13 @@ object LyricsParser {
                                         ),
                                     )
                                 }
-                            Line(start, text, words)
+                            val prefix =
+                                tags.firstOrNull()?.let { body.take(it.range.first) }.orEmpty()
+                            Line(
+                                start,
+                                text,
+                                if (prefix.isEmpty()) words else listOf(Word(start, prefix)) + words,
+                            )
                         }
                 }
                 .toList()
