@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.media3.session.MediaSessionService
 import androidx.room.Room
+import coil.imageLoader
 import dev.echo.data.local.*
 import dev.echo.playback.PlaybackService
 import dev.echo.playback.item
@@ -58,17 +59,7 @@ class AndroidTest {
     fun startupAndNavigation() {
         compose.waitForIdle()
         compose.onNodeWithText("Session rejected the connection request.").assertDoesNotExist()
-        System.getenv("ECHO_TEST_CAPTURE")?.let { path ->
-            java.io.File(path).outputStream().use { out ->
-                compose.runOnIdle {
-                    val view = compose.activity.window.decorView
-                    val image =
-                        Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                    view.draw(Canvas(image))
-                    image.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            }
-        }
+        capture("")
         compose.onNodeWithText("Set up library").performScrollTo().performClick()
         compose.onNodeWithText("Local library").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -79,6 +70,106 @@ class AndroidTest {
             compose.onAllNodesWithText("Favorites").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Favorites").assertExists()
+    }
+
+    private fun capture(suffix: String) {
+        compose.waitForIdle()
+        System.getenv("ECHO_TEST_CAPTURE")?.let { path ->
+            java.io.File(path + suffix).outputStream().use { out ->
+                compose.runOnIdle {
+                    val view = compose.activity.window.decorView
+                    val image =
+                        Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    view.draw(Canvas(image))
+                    image.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun featuredAndSmartCovers() {
+        compose.waitForIdle()
+        val track =
+            sample()
+                .copy(
+                    id = "episode",
+                    title = "In the studio",
+                    artist = "Field Notes",
+                    album = "Field Notes",
+                    podcast = true,
+                    uri = "file:///music/episode.opus",
+                    path = "/music/episode.opus",
+                    codec = "OPUS",
+                    duration = 1800000,
+                )
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.db.synchronize(listOf(track), emptyMap(), emptyList())
+            playback.db.save(PodcastProgress(track.id, 720000, false, System.currentTimeMillis()))
+            playback.db.playlist("Sunday rotation", listOf(track.id))
+        }
+        compose.waitUntil(10000) {
+            compose
+                .onAllNodesWithContentDescription("Resume episode")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText("18:00 left").assertIsDisplayed()
+        compose.onAllNodesWithText("OPUS").onFirst().assertIsDisplayed()
+        capture(".featured.png")
+        compose.onNodeWithText("Library").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Sunday rotation").fetchSemanticsNodes().isNotEmpty()
+        }
+        listOf("Favorites", "Most Played", "Recently Added", "Never Played").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+        capture(".library.png")
+        compose.onNodeWithText("Never Played").performClick()
+        compose.onNodeWithText("30:00").assertExists()
+        compose.onNodeWithText("OPUS").assertExists()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun coilLoadsEmbeddedArtFromApplication() {
+        val context = compose.activity
+        val cover = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        cover.eraseColor(android.graphics.Color.CYAN)
+        val bytes =
+            java.io
+                .ByteArrayOutputStream()
+                .also { cover.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                .toByteArray()
+        val file = java.io.File(context.cacheDir, "attached.mp3")
+        file.outputStream().use {
+            TagWriter(emptyMap(), Cover(bytes, 320, 180))
+                .rewrite("mp3", (byteArrayOf(-1, -5) + ByteArray(30)).inputStream(), it)
+        }
+        val model = Artwork(android.net.Uri.fromFile(file).toString(), null, "embedded")
+        val result = java.util.concurrent.atomic.AtomicReference<coil.request.ImageResult>()
+        val request =
+            coil.request.ImageRequest.Builder(context)
+                .data(model)
+                .size(192)
+                .listener(
+                    onSuccess = { _, success -> result.set(success) },
+                    onError = { _, error -> result.set(error) },
+                )
+                .build()
+        compose.runOnIdle { context.imageLoader.enqueue(request) }
+        // The fetcher runs on IO and delivers the result to Robolectric's paused main looper.
+        compose.waitUntil(10000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            result.get() != null
+        }
+        val loaded = result.get()
+        if (loaded is coil.request.ErrorResult) throw loaded.throwable
+        val decoded = (loaded.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+        assertEquals(320, decoded.width)
+        assertEquals(180, decoded.height)
     }
 
     private fun sample() =

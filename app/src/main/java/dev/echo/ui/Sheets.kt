@@ -160,11 +160,17 @@ fun Sheets(name: String) {
             "Options" ->
                 nav.menu?.let { s ->
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Names(
-                            s.title,
-                            s.description(),
-                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ShelfArt(s, Modifier.size(58.dp))
+                            Names(
+                                s.title,
+                                s.description(),
+                                Modifier.weight(1f).padding(start = 12.dp),
+                            )
+                        }
                         val track = s.cover
                         if (s.single && track != null) {
                             Action(
@@ -291,12 +297,14 @@ fun Queue(now: Now) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Art(t, Modifier.size(46.dp))
+                if (now.playing && i == now.index) PlayingBars(Modifier.padding(start = 8.dp))
                 Names(
                     t?.title ?: id.substringAfterLast('/'),
                     t?.artist.orEmpty(),
                     Modifier.weight(1f).padding(horizontal = 14.dp),
                     i == now.index,
                 )
+                if (t != null) Label(clock(t.duration), size = 12)
                 Icon(
                     Icons.Rounded.DragHandle,
                     "Drag to reorder",

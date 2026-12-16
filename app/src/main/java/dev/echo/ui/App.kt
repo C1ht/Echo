@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +27,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -37,9 +35,6 @@ import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import dev.echo.R
 import dev.echo.data.local.*
 import dev.echo.data.repository.Catalog
 import dev.echo.domain.usecase.*
@@ -92,28 +87,6 @@ fun clock(ms: Long): String {
 }
 
 @Composable
-fun Art(t: Track?, modifier: Modifier = Modifier, round: Int = 10) {
-    val context = LocalContext.current
-    val request =
-        remember(t?.art) {
-            ImageRequest.Builder(context)
-                .data(t?.art)
-                .memoryCacheKey(t?.art?.toString())
-                .placeholder(R.drawable.echo)
-                .fallback(R.drawable.echo)
-                .error(R.drawable.echo)
-                .crossfade(240)
-                .build()
-        }
-    AsyncImage(
-        request,
-        null,
-        modifier.clip(RoundedCornerShape(round.dp)).background(Raised),
-        contentScale = ContentScale.Crop,
-    )
-}
-
-@Composable
 fun Btn(icon: ImageVector, label: String, color: Color = Ink, size: Int = 24, click: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     IconButton(
@@ -126,9 +99,10 @@ fun Btn(icon: ImageVector, label: String, color: Color = Ink, size: Int = 24, cl
 }
 
 @Composable
-fun Modifier.pressMotion(source: MutableInteractionSource): Modifier {
+fun Modifier.pressMotion(source: MutableInteractionSource, strength: Float = .84f): Modifier {
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .84f else 1f, spring(.48f, 520f), label = "Press")
+    val scale by
+        animateFloatAsState(if (pressed) strength else 1f, spring(.48f, 520f), label = "Press")
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
@@ -189,10 +163,16 @@ fun Chips(labels: List<String>, selected: String, onSelect: (String) -> Unit) {
     ) {
         items(labels) { name ->
             val active = name == selected
+            val source = remember { MutableInteractionSource() }
+            val color by
+                animateColorAsState(if (active) Accent else Raised, tween(200), label = "Filter")
             Surface(
+                modifier = Modifier.pressMotion(source, .92f),
+                interactionSource = source,
+                selected = active,
                 onClick = { onSelect(name) },
                 shape = CircleShape,
-                color = if (active) Accent else Raised,
+                color = color,
                 contentColor = if (active) OnAccent else Ink,
             ) {
                 Text(
@@ -232,6 +212,9 @@ fun EchoApp(vm: MainViewModel) {
     val id by
         remember { vm.audio.state.map { it.id }.distinctUntilChanged() }
             .collectAsStateWithLifecycle(null)
+    val playing by
+        remember { vm.audio.state.map { it.playing }.distinctUntilChanged() }
+            .collectAsStateWithLifecycle(false)
     val active = data.index[id]
     val context = LocalContext.current
     val theme = prefs.themeName()
@@ -263,13 +246,20 @@ fun EchoApp(vm: MainViewModel) {
                     ?: palette?.darkVibrantSwatch?.rgb
                     ?: 0xff324336.toInt()
             )
-        val vibrant = fixed ?: Color(palette?.vibrantSwatch?.rgb ?: Mint.toArgb())
+        val vibrant =
+            fixed
+                ?: Color(
+                    palette?.vibrantSwatch?.rgb
+                        ?: palette?.lightVibrantSwatch?.rgb
+                        ?: palette?.dominantSwatch?.rgb
+                        ?: Mint.toArgb()
+                )
         colors =
             (when (theme) {
                 "Light" -> Color(0xffdcebd8)
                 "Dark" -> Color(0xff292b30)
                 "AMOLED" -> Color.Black
-                else -> lerp(dark, Color.Black, if (dark.luminance() > .25f) .64f else .28f)
+                else -> lerp(dark, Color.Black, if (dark.luminance() > .25f) .65f else .23f)
             }) to
                 (if (light) lerp(vibrant, Color.Black, .60f)
                 else if (vibrant.luminance() < .42f) lerp(vibrant, Color.White, .56f) else vibrant)
@@ -321,6 +311,7 @@ fun EchoApp(vm: MainViewModel) {
             Pref provides prefs,
             Tint provides tint,
             Active provides active,
+            LocalPlaying provides playing,
         ) {
             SharedTransitionLayout {
                 Box(Modifier.fillMaxSize().background(bg).imePadding()) {
@@ -334,45 +325,9 @@ fun EchoApp(vm: MainViewModel) {
                                         enter = fadeIn(),
                                         exit = fadeOut(),
                                     ) {
-                                        Mini(
-                                            active,
-                                            Modifier.sharedElement(
-                                                rememberSharedContentState("cover"),
-                                                this,
-                                                boundsTransform = { _, _ -> spring(.84f, 290f) },
-                                            ),
-                                        )
+                                        Mini(active, playerMotion(this))
                                     }
-                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                    listOf(
-                                            "Home" to Icons.Rounded.Home,
-                                            "Search" to Icons.Rounded.Search,
-                                            "Library" to Icons.Rounded.LibraryMusic,
-                                        )
-                                        .forEachIndexed { index, (title, icon) ->
-                                            val color =
-                                                if (index == routes.tab) Accent
-                                                else Dim.copy(alpha = 0.76f)
-                                            Column(
-                                                Modifier.weight(1f)
-                                                    .clickable {
-                                                        routes.detail = null
-                                                        routes.folder = ""
-                                                        routes.tab = index
-                                                    }
-                                                    .padding(vertical = 7.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                            ) {
-                                                Icon(
-                                                    icon,
-                                                    null,
-                                                    tint = color,
-                                                    modifier = Modifier.size(27.dp),
-                                                )
-                                                Text(title, fontSize = 12.sp, color = color)
-                                            }
-                                        }
-                                }
+                                Navigation(routes)
                             }
                         },
                     ) { padding ->
@@ -380,10 +335,12 @@ fun EchoApp(vm: MainViewModel) {
                             val detail = routes.detail
                             if (detail != null) Detail(detail)
                             else
-                                when (routes.tab) {
-                                    0 -> Home()
-                                    1 -> Search()
-                                    else -> LibraryScreen()
+                                key(routes.tab) {
+                                    when (routes.tab) {
+                                        0 -> Home()
+                                        1 -> Search()
+                                        else -> LibraryScreen()
+                                    }
                                 }
                         }
                     }
@@ -395,15 +352,7 @@ fun EchoApp(vm: MainViewModel) {
                             fadeIn(tween(265)) + slideInVertically(spring(.9f, 320f)) { it / 5 },
                         exit = fadeOut(tween(220)) + slideOutVertically { it / 5 },
                     ) {
-                        if (active != null)
-                            FullPlayer(
-                                active,
-                                Modifier.sharedElement(
-                                    rememberSharedContentState("cover"),
-                                    this,
-                                    boundsTransform = { _, _ -> spring(.84f, 290f) },
-                                ),
-                            )
+                        if (active != null) FullPlayer(active, playerMotion(this))
                     }
                     if (routes.lyrics && active != null) LyricsScreen(active)
                     routes.editor?.let { TagScreen(it) }

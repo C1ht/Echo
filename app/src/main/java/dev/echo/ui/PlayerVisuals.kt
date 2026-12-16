@@ -12,8 +12,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.*
@@ -23,31 +23,21 @@ import kotlin.math.*
 fun Backdrop(t: Track, content: @Composable () -> Unit) {
     val p = Pref.current
     val blurred = p.playerStyle() == "Liquid Glass" || p[Keys.blur] == true
-    val context = LocalContext.current
-    val gradient =
-        Brush.verticalGradient(listOf(Tint.current, MaterialTheme.colorScheme.background))
-    Box(Modifier.fillMaxSize().background(gradient)) {
-        if (blurred) {
-            // Downsample first so even Android 8–11 gets a soft backdrop without RenderEffect.
-            var art by remember(t.art) { mutableStateOf<ImageBitmap?>(null) }
-            LaunchedEffect(t.art) {
-                art = t.art.bitmap(context, 64)?.let {
-                    android.graphics.Bitmap.createScaledBitmap(it, 16, 16, true).asImageBitmap()
-                }
-            }
-            art?.let {
-                Image(
-                    it,
-                    null,
-                    Modifier.fillMaxSize().scale(1.17f).blur(26.dp),
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
-                )
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(gradient, alpha = if (p.themeName() == "Light") .78f else .68f)
-                )
-            }
+    val ambient = p.themeName() == "Artwork"
+    val base = MaterialTheme.colorScheme.background
+    val tint = Tint.current
+    val gradient = Brush.verticalGradient(0f to tint, .58f to lerp(tint, base, .52f), 1f to base)
+    Box(Modifier.fillMaxSize().clipToBounds().background(gradient)) {
+        if (blurred || ambient) {
+            SoftCover(
+                t,
+                Modifier.matchParentSize(),
+                if (!blurred) .17f else if (p.themeName() == "Light") .22f else .34f,
+            )
+            Box(
+                Modifier.matchParentSize()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, base.copy(.72f))))
+            )
         }
         content()
     }
@@ -67,7 +57,13 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
             expressive && !compact -> 60
             else -> 48
         }
-    val shape = RoundedCornerShape(if (expressive && primary && label == "Pause") 23.dp else 48.dp)
+    val radius by
+        animateDpAsState(
+            if (expressive && primary && label == "Pause") 22.dp else 48.dp,
+            spring(.68f, 430f),
+            label = "Play shape",
+        )
+    val shape = RoundedCornerShape(radius)
     val color =
         when {
             glass -> Ink.copy(if (primary) .24f else .12f)

@@ -82,13 +82,14 @@ fun Heart(t: Track) {
 }
 
 @Composable
-fun Mini(t: Track, modifier: Modifier) {
+fun Mini(t: Track, motion: PlayerMotion) {
     val nav = Nav.current
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     val color = Tint.current
     Box(
-        Modifier.testTag("mini").padding(horizontal = 9.dp, vertical = 4.dp)
+        Modifier.testTag("mini")
+            .padding(horizontal = 9.dp, vertical = 4.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
@@ -105,24 +106,29 @@ fun Mini(t: Track, modifier: Modifier) {
                 }
             }
     ) {
+        if (Pref.current.themeName() == "Artwork" || Pref.current[Keys.blur] == true)
+            SoftCover(t, Modifier.matchParentSize(), .14f)
         Row(
             Modifier.padding(start = 9.dp, end = 4.dp, top = 9.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Art(t, Modifier.size(46.dp).then(modifier))
+            Art(t, Modifier.size(46.dp).then(motion.art))
+            if (now.playing) PlayingBars(Modifier.padding(start = 8.dp))
             Names(
                 t.title,
                 now.error ?: t.artist,
-                Modifier.weight(1f).padding(horizontal = 10.dp),
+                Modifier.weight(1f).padding(horizontal = 10.dp).then(motion.metadata),
                 marquee = true,
             )
-            Heart(t)
-            Btn(
-                if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (now.playing) "Pause" else "Play",
-                size = 31,
-            ) {
-                audio.toggle()
+            Box(motion.favorite) { Heart(t) }
+            Box(motion.playback) {
+                Btn(
+                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (now.playing) "Pause" else "Play",
+                    size = 31,
+                ) {
+                    audio.toggle()
+                }
             }
         }
         val progress by
@@ -154,7 +160,7 @@ fun Track.quality() =
         .joinToString("  •  ")
 
 @Composable
-fun FullPlayer(t: Track, modifier: Modifier) {
+fun FullPlayer(t: Track, motion: PlayerMotion) {
     val style = Pref.current.playerStyle()
     val glass = style == "Liquid Glass"
     val radius =
@@ -243,7 +249,7 @@ fun FullPlayer(t: Track, modifier: Modifier) {
                         t,
                         Modifier.padding(vertical = 12.dp)
                             .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
-                            .then(modifier)
+                            .then(motion.art)
                             .shadow(15.dp, RoundedCornerShape(radius.dp))
                             .skipGesture(audio)
                             .then(drag),
@@ -264,7 +270,7 @@ fun FullPlayer(t: Track, modifier: Modifier) {
                     ) {
                         if (glass) Spacer(Modifier.width(48.dp))
                         Column(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).then(motion.metadata),
                             horizontalAlignment =
                                 if (glass) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
@@ -277,10 +283,10 @@ fun FullPlayer(t: Track, modifier: Modifier) {
                             )
                             Label(t.artist, Modifier.basicMarquee(), size = 17)
                         }
-                        Heart(t)
+                        Box(motion.favorite) { Heart(t) }
                     }
                     SeekBar(t)
-                    Controls(t)
+                    Controls(t, motion)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Btn(Icons.Rounded.Tune, "Audio") { nav.sheet = "Audio" }
                         Btn(Icons.Rounded.Lyrics, "Lyrics") { nav.lyrics = true }
@@ -312,7 +318,7 @@ fun SeekBar(t: Track) {
 }
 
 @Composable
-fun Controls(t: Track) {
+fun Controls(t: Track, motion: PlayerMotion) {
     val audio = VM.current.audio
     val nav = Nav.current
     val prefs = Pref.current
@@ -341,12 +347,14 @@ fun Controls(t: Track) {
             }
             Transport(Icons.Rounded.SkipPrevious, "Previous") { audio.previous() }
         }
-        Transport(
-            if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            if (now.playing) "Pause" else "Play",
-            true,
-            audio::toggle,
-        )
+        Box(motion.playback) {
+            Transport(
+                if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (now.playing) "Pause" else "Play",
+                true,
+                audio::toggle,
+            )
+        }
         if (t.podcast) {
             Jump(forward, true) { audio.seek(now.position + forward * 1000L) }
             Btn(Icons.Rounded.Bedtime, "Sleep timer", if (now.sleep != 0L) Accent else Dim) {

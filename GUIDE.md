@@ -13,9 +13,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The debug build uses Android's development signing key. Keep a separate private signing key for distribution. Review the decoder license below before redistributing binaries.
 
-## Updating from 1.0
+## Updating from 1.0 or 1.1
 
-Install the signed 1.1 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Echo adds a monthly listening-time table on first launch and leaves the 1.0 tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
+Install the signed 1.2 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. The 1.1 and 1.2 databases use the same schema. Updating from 1.0 adds a monthly listening-time table and leaves the existing tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
 
 ## Library setup
 
@@ -25,15 +25,21 @@ Install the signed 1.1 APK over the existing installation. Keep the existing app
 4. App startup and content changes while the library observer is running trigger incremental scans when automatic scanning is enabled. **Rescan library** checks source and sidecar timestamps. Unavailable entries keep their play counts, playlists and resume data. Moving a file to a new path gives it a new identity.
 5. The Home feed uses only actual library data. Sections appear as matching content becomes available. Tap an item to play or open it, or long-press for options.
 
+## Cover art
+
+Echo checks the audio file for embedded art, including ID3 APIC frames, FLAC pictures, Opus and Vorbis picture comments, and M4A cover atoms. It can display thumbnails saved by download tools without contacting YouTube.
+
+For a separate image, put `Song.jpg`, `Song.jpeg`, `Song.png` or `Song.webp` beside `Song.opus`. A matching image takes priority over shared `cover.jpg` or `folder.jpg`. On Android devices that restrict image access, choose **Settings → Add folder** for the parent music folder and rescan. The audio permission alone may hide sidecar images. Files without accessible art get a color and symbol based on their album or artist.
+
 ## Personalize Echo
 
-In **Settings → Appearance**, choose Dynamic artwork, Light, Dark or AMOLED black. Artwork mode derives its palette from the playing track. A fixed accent changes the highlights. The blurred backdrop applies to the player and lyrics. Liquid Glass always uses blur.
+In **Settings → Appearance**, choose Dynamic artwork, Light, Dark or AMOLED black. Artwork mode derives its palette from the playing track. A fixed accent changes the highlights. Choose a layout under **Settings → Now Playing layout**. The blurred backdrop applies to the player and lyrics. Liquid Glass always uses blur.
 
 | Player style | What changes |
 | --- | --- |
 | Expressive | A large rounded cover, spring-loaded controls and a progress wave that settles on pause |
 | Liquid Glass | Blurred cover art, centered titles and translucent buttons |
-| SoundCloud | A seekable waveform derived from PCM samples on the device |
+| Waveform scrubber | A seekable waveform derived from PCM samples on the device |
 | Classic | A compact Material 3 transport with a conventional slider |
 
 The waveform appears after Android decodes the audio locally. For files longer than ten minutes Echo samples short windows across the track. The ordinary slider stays available while loading and for formats unsupported by the device's waveform decoder. Playback may still work through the bundled FFmpeg extension.

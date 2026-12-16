@@ -49,7 +49,20 @@ fun classify(folder: String, duration: Long, mode: Mode?, auto: Boolean) =
 
 private val formats =
     setOf("mp3", "flac", "m4a", "aac", "opus", "ogg", "oga", "wav", "alac", "m4b", "mp4")
-private val covers = listOf("cover.jpg", "folder.jpg", "front.png", "albumart.jpg")
+private val covers =
+    listOf(
+        "cover.jpg",
+        "folder.jpg",
+        "front.png",
+        "albumart.jpg",
+        "cover.png",
+        "folder.png",
+        "cover.webp",
+        "cover.jpeg",
+        "Cover.jpg",
+        "Folder.jpg",
+    )
+private val imageTypes = listOf("jpg", "jpeg", "png", "webp")
 
 private data class Source(val path: String, val uri: Uri, val stamp: String, val added: Long = 0)
 
@@ -154,8 +167,8 @@ constructor(
                     val extras =
                         files.values
                             .filter {
-                                it.path.substringAfterLast('.').lowercase() in
-                                    listOf("lrc", "png", "jpg")
+                                it.path.substringAfterLast('.').lowercase() in imageTypes ||
+                                    it.path.endsWith(".lrc", true)
                             }
                             .associateBy { it.path.lowercase() }
                     fun extra(path: String): Source? =
@@ -187,10 +200,12 @@ constructor(
                         )
                             continue
                         val prev = old[path]
+                        val stem = path.substringBeforeLast('.')
                         val art =
-                            folderCovers.getOrPut(folder) {
-                                covers.firstNotNullOfOrNull { extra("$folder/$it") }
-                            }
+                            imageTypes.firstNotNullOfOrNull { extra("$stem.$it") }
+                                ?: folderCovers.getOrPut(folder) {
+                                    covers.firstNotNullOfOrNull { extra("$folder/$it") }
+                                }
                         val lyrics = extra(path.substringBeforeLast('.') + ".lrc")
                         val stamp =
                             "${file.stamp}:${lyrics?.stamp}:${art?.stamp}:${art?.path}:${lyrics?.path}"
@@ -199,6 +214,7 @@ constructor(
                             if (
                                 prev != null &&
                                     prev.stamp == stamp &&
+                                    prev.cover == art?.uri?.toString() &&
                                     prev.uri == file.uri.toString() &&
                                     force != path
                             )

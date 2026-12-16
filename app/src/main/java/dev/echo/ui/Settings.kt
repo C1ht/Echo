@@ -130,7 +130,7 @@ fun SettingsScreen() {
                 .padding(bottom = 42.dp)
         ) {
             Section("Local library")
-            Text("${DB.current.tracks.size} tracks on this device", color = Dim)
+            Text("${trackCount(DB.current.tracks.size)} on this device", color = Dim)
             AccessButton()
             if (status.busy) Text("Scanning · ${status.count} files", color = Accent)
             status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -166,7 +166,7 @@ fun SettingsScreen() {
             Choices(listOf("Artwork", "Light", "Dark", "AMOLED"), prefs.themeName()) {
                 vm.set(Keys.theme, it)
             }
-            Section("Player style")
+            Section("Now Playing layout")
             Choices(
                 listOf("Expressive", "Liquid Glass", "SoundCloud", "Classic"),
                 prefs.playerStyle(),
@@ -390,10 +390,14 @@ private fun Choices(options: List<String>, selected: String, set: (String) -> Un
         options.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { value ->
+                    val source = remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    }
                     Surface(
+                        interactionSource = source,
                         selected = value == selected,
                         onClick = { set(value) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).pressMotion(source, .95f),
                         shape = CardShape,
                         color = if (value == selected) Accent else Raised,
                         contentColor = if (value == selected) OnAccent else Ink,
@@ -402,6 +406,10 @@ private fun Choices(options: List<String>, selected: String, set: (String) -> Un
                             when (value) {
                                 "Artwork" -> "Dynamic artwork"
                                 "AMOLED" -> "AMOLED black"
+                                "Expressive" -> "Material 3 Expressive"
+                                "Liquid Glass" -> "Liquid Glass"
+                                "SoundCloud" -> "Waveform scrubber"
+                                "Classic" -> "Classic"
                                 else -> value
                             },
                             Modifier.padding(horizontal = 10.dp, vertical = 14.dp),

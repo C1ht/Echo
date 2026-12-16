@@ -32,7 +32,17 @@ fun List<Track>.albums() =
 
 fun List<Track>.folders() =
     groupBy { it.folder }
-        .map { (path, list) -> Shelf(path.substringAfterLast('/'), list, "Folders", path, path) }
+        .map { (path, list) ->
+            Shelf(
+                path.trimEnd('/').substringAfterLast('/').ifBlank {
+                    list.first().album.ifBlank { "Audio" }
+                },
+                list,
+                "Folders",
+                path,
+                path,
+            )
+        }
 
 fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
     when (kind) {
