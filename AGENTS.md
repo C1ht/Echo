@@ -14,7 +14,7 @@ scripts/verify-tags.sh           # tag-writing round trip, needs ffmpeg
 
 Requirements: JDK 17 and the Android SDK (compileSdk 35, minSdk 26). Gradle 8.10.2 runs through the wrapper.
 
-Run all three Gradle tasks before calling a change done. Lint baseline: 0 errors and 23
+Run all three Gradle tasks before calling a change done. Lint baseline: 0 errors and 21
 warnings, most of them "newer dependency available". Don't add new warnings.
 
 ## Stack
@@ -32,14 +32,19 @@ Kotlin 2.0, Jetpack Compose with Material 3, Hilt, Room, DataStore Preferences, 
   - `Headers.kt`, `Lossless.kt`, `TagWriter.kt`: hand-written tag readers and writers.
   - `Waveform.kt`: decoded amplitude peaks.
   - `Chapters.kt`: ID3 CHAP, MP4 `chpl` and Vorbis `CHAPTERnnn`.
-- `data/repository/`: `LibraryRepository` (catalog flow, DAO access), `TagRepository`,
-  `PlaylistFiles` (.m3u import and export), and the `PlaybackRepository` interface.
-- `domain/usecase/`: thin use cases (`Library`, `Listen`, `EditTags`, `LyricsParser`).
+  - `Mp4Tags.kt`: M4A/M4B `ilst` writer; streams `mdat` and fixes `stco`/`co64` offsets.
+  - `Tempo.kt`, `Analyzer.kt`: tempo and loudness measurement behind the Smart mixes.
+- `data/repository/`: `LibraryRepository` (catalog flow, DAO access, folder watcher),
+  `TagRepository`, `PlaylistFiles` (.m3u import and export), `LyricsFiles` (.lrc write-back),
+  `Backup` (JSON backup and merging restore), and the `PlaybackRepository` interface.
+- `domain/usecase/`: thin use cases (`Library`, `Listen`, `EditTags`, `LyricsParser`), plus
+  pure logic for `SmartMixes`, `Stats` and `TagCleaner`.
 - `playback/`:
   - `PlaybackService.kt`: owns the ExoPlayer, sleep timer, A-B loop and shake.
   - `Transport.kt`: `Playback`, the bridge from the UI to the service, plus `Now`, the UI state.
   - `Effects.kt`: EQ presets, `FxConfig` and the per-session effect rack.
   - `Crossfade.kt`: crossfade between two players.
+  - `Shake.kt`, `Skips.kt`, `EchoTile.kt`: shake detection, early-skip rule, Quick Settings tile.
 - `viewmodel/MainViewModel.kt`: the one ViewModel. UI reads it through `VM.current`.
 - `ui/`: Compose screens. The composition locals used everywhere are `VM`, `Nav`, `Pref`,
   `DB` and `Active` (the current track). `Settings.kt` holds the shared controls

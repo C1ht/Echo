@@ -150,7 +150,7 @@ fun SettingsIndex(query: String, update: (String) -> Unit, open: (String) -> Uni
             }
         }
     }
-    Label("Echo 1.3   ·   On this device", Modifier.padding(vertical = 20.dp))
+    Label("Echo 1.4   ·   On this device", Modifier.padding(vertical = 20.dp))
 }
 
 @Composable

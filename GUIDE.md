@@ -13,9 +13,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The debug build uses Android's development signing key. Keep a separate private signing key for distribution. Review the decoder license below before redistributing binaries.
 
-## Updating from 1.0, 1.1 or 1.2
+## Updating from 1.0 to 1.3
 
-Install the signed 1.3 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Versions 1.1 through 1.3 use the same schema. Updating from 1.0 adds a monthly listening-time table and leaves the existing tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
+Install the signed 1.4 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Versions 1.1 through 1.3 use the same schema. Updating from 1.0 adds a monthly listening-time table and leaves the existing tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
+
+Version 1.4 moves the database from schema 2 to 4 with Room auto-migrations. It adds tables for decoded waveform peaks, hot cues, early skips and measured tempo and loudness. Existing tables and their data stay as they are. After the update Echo measures tempo and loudness in the background, so the Smart mixes appear once a scan has finished. Lyric offsets saved in 1.3 stay in the database until you next tap −0.5s or +0.5s on a track whose `.lrc` file Echo can write.
 
 ## Library setup
 
@@ -27,7 +29,8 @@ Install the signed 1.3 APK over the existing installation. Keep the existing app
 
 ## Mixes and local radio
 
-- Tap **Play mix** on Home for up to 30 songs. Echo rotates through artists before picking another song by the same artist. The order stays consistent for the same library and date.
+- Tap **Play mix** on Home for up to 30 songs. Echo rotates through artists before picking another song by the same artist. The order stays consistent for the same library and date. Tap the sliders next to it to limit the Daily mix to a mood (Calm, Steady or Energetic) or to folders. A folder includes its subfolders. If nothing matches, the mix uses the whole library.
+- **Smart mixes** on Home are built from tempo and loudness that Echo measures on the phone. It decodes 30 seconds from the middle of each song at low priority after a scan. **High-Energy** collects songs at 130 BPM or more, **Late Night Chill** slow songs from the quieter half of your library, and **Forgotten Bangers** songs you played at least three times before the last 30 days but not since. A mix with fewer than six songs stays hidden. Loudness is ranked within your library, so a loudly mastered collection still has calm songs.
 - Tap the sparkles on Home to build a mix. Select genres, artists or both. **Favorites** uses hearts, **Replay** favors songs with more plays and **Unplayed** finds songs you haven't heard. Set a limit from 10 to 100 songs. Tap the refresh icon for another order, then play or save the selection.
 - Long-press a song and choose **Start local radio**. Echo starts with that track, prioritizes others by the same artist or in the same genre and fills any remaining space from your library. The queue holds up to 30 distinct tracks. Mixes and radio exclude podcasts and unavailable files.
 - Browse genres from Search or **Library → Genres**. Search also matches filenames and years. Use the song menu to go straight to an album or artist.
@@ -50,8 +53,9 @@ In **Settings → Appearance**, choose Dynamic artwork, Light, Dark or AMOLED bl
 | Liquid Glass | Blurred cover art, centered titles and translucent buttons |
 | Waveform scrubber | A seekable waveform derived from PCM samples on the device |
 | Classic | A compact Material 3 transport with a conventional slider |
+| Turntable | A spinning record with a tonearm that swings on when playing and lifts off on pause |
 
-Under **Player**, preview rounded, square or rotating vinyl artwork with a Flow, Gradient, Blur or Solid background. Flow moves during playback. Choose a floating, docked or compact mini-player. Toggle haptics, scrolling titles, quality badges and the Up next card individually. **Appearance → Reduce motion** limits transitions, animated backgrounds, record rotation and title scrolling.
+Under **Player**, preview rounded, square or rotating vinyl artwork with a Flow, Gradient, Blur or Solid background. Flow moves during playback. Choose a floating, docked or compact mini-player. Toggle haptics, scrolling titles, quality badges and the Up next card individually. Under **Appearance**, **Blurred letterbox for wide artwork** shows video thumbnails in full over a blurred fill, and **App icon** switches the launcher icon between Classic Emerald, Neon Coral, AMOLED Minimal and Retro Vinyl. Android closes Echo's window when the icon changes, but playback continues. **Appearance → Reduce motion** limits transitions, animated backgrounds, record rotation and title scrolling.
 
 Under **Lyrics**, adjust font size, alignment, inactive line contrast and whether the screen stays awake. Scroll away from the current verse to suspend automatic scrolling. Tap **Follow** to resume.
 
@@ -60,19 +64,31 @@ The waveform appears after Android decodes the audio locally. For files longer t
 ## Controls
 
 - Swipe the mini-player or artwork sideways to change tracks. Tap the mini-player or swipe up to expand. Drag the top of the player down to minimize.
-- Double-tap the artwork to toggle a favorite. Hold to open the queue. Change either gesture or turn it off under **Settings → Player**.
-- To loop a passage, tap the sliders in Now Playing and choose **Set A**. Play or seek forward at least half a second and choose **Set B**. Echo repeats that section until you tap **Clear loop** or change tracks. Setting a marker suspends crossfading.
+- Double-tap the left or right edge of the artwork to skip back or ahead 10 seconds. Double-tap the middle to toggle a favorite. Hold to open the queue. Change either gesture or turn it off under **Settings → Player**.
+- To loop a passage, long-press the seek bar at the start and choose **Loop from here (A)**, then long-press the end and choose **Loop to here (B)**. **Set A** and **Set B** under **Audio FX → Speed & pitch** do the same at the current position. Echo repeats that section until you choose **Clear loop** or change tracks. Setting a marker suspends crossfading.
+- Long-press the seek bar and choose **Add hot cue** to mark a spot. Cues show as colored dots on the bar and as chips below it. Tap a chip to jump there, or long-press it to remove it. Cues are saved per track.
+- A jump of ten seconds or more on the seek bar shows a **Jump back to** pill for a few seconds, in case the tap was a mistake. A tap close to a chapter start snaps to it, and chapter starts show as ticks on the bar.
 - Under **Playback**, choose a fade-in of 250, 500 or 1000 ms, or leave it off. Under **Podcasts**, set **Resume rewind** to hear up to 30 seconds of context when reopening a saved episode.
-- Tap the sliders icon in Now Playing for speed, pitch (±12 semitones), silence skipping and **Equalizer & ReplayGain**. Music speed and per-folder spoken-word speed range from 0.5× to 3×. Pitch applies across the library. DynamicsProcessing provides ten bands on supported devices. Older devices map the curve to their available hardware bands.
+- Tap **Audio FX** in Now Playing for three tabs. **Equalizer** holds the ten bands, genre presets, presets you save yourself and ReplayGain. **Effects** has reverb (wet mix, room size, decay), bass boost, a wider stereo virtualizer, loudness boost and a volume leveler, plus one-tap looks that set speed, pitch and reverb together: **Slowed + Reverb**, **Nightcore**, **Concert hall** and **Small room**. **Speed & pitch** covers speed, pitch (±12 semitones) and the A-B loop. Sliders apply when you let go.
+- **Skip silence** has three levels. **Gentle** only removes long, near-silent pauses, **Normal** removes pauses longer than 0.1 s and **Aggressive** also trims quiet breaths and short gaps. Music speed and per-folder spoken-word speed range from 0.5× to 3×. Pitch applies across the library. DynamicsProcessing provides ten bands on supported devices. Older devices map the curve to their available hardware bands.
 - Set crossfade from 0 to 12 seconds. Equal power balances both tracks, DJ keeps each track louder toward its end of the transition, and Linear changes both volumes at a constant rate. Podcast episodes and gapless album transitions skip the overlap.
-- Open lyrics and tap Share to select up to eight lines. **Share PNG** opens the Android share sheet with a locally generated image. Echo grants the chosen app temporary access to that image.
-- Open **Echo Wrapped** using the chart on Home. Select a month or All time to see the top ten tracks and artists ranked by plays. The total counts actual playback time, excluding pauses, buffering and skipped sections. Listening minutes start with version 1.1. Older play counts still contribute to rankings.
-- Add **Echo Turntable** from the Android widget picker. The arm moves onto the record during playback. Tap the cover to open Echo.
+- Open lyrics and tap Share to select up to five lines, then **Create card**. Choose Blurred art, AMOLED dark, Vibrant gradient or Retro vinyl, and whether to show the track, artist and album. **Save to Pictures** stores a 2160 px PNG in Pictures/Echo. **Share PNG** opens the Android share sheet and grants the chosen app temporary access to that image.
+- Lyrics with word timings (`<00:12.40>` tags inside a line) fill in word by word as they are sung.
+- Tap the pencil on the lyrics screen, or **Add lyrics** on a song without any, to write or fix lyrics. Paste the text, play the song and tap **Stamp line** as each line starts. Tap a line to nudge it by 0.1 s or to stamp again from there, and turn on **Preview** to check. Echo saves a `.lrc` file next to the song when it can write to that folder. Otherwise it writes the lyrics into the file's tags (MP3, FLAC, Ogg and Opus). Saving keeps line timings only, so a file with word timings loses them.
+- Open **Echo Wrapped** using the chart on Home. Choose Month, Year or All time and step through periods with the arrows. It shows hours, plays, top tracks and artists, the audio formats you listen to, your current and longest daily streak, and a calendar or heatmap of listening days. The share button makes a 1080×1920 story card. The total counts actual playback time, excluding pauses, buffering and skipped sections. Listening minutes start with version 1.1. Older play counts still contribute to rankings.
+- Echo has three home-screen widgets: the **pill player**, a 3×3 **album card** and the **turntable**, whose arm moves onto the record during playback. All of them have play, pause and skip buttons. Add the **Echo** tile in Quick Settings to play or pause from the shade. With nothing queued it opens Echo.
+- **Drive mode** (track options in Now Playing, or **Settings → Drive mode & backup**) is a black screen with large text. Swipe left or right to change tracks, drag up or down for volume, tap to play or pause and double-tap to favorite. The screen stays on until you leave.
+- Turn on **Shake phone to add 10 minutes** in the sleep timer to extend a running timer without unlocking. The last 20 seconds before the timer stops fade out.
+- **Skip Radar** on Home lists songs you skipped in their first ten seconds. Swipe right to keep a song or left to delete the file. Android, or Echo on older versions, asks before anything is deleted.
 - Open the queue below the transport controls. Drag the handle to reorder, swipe a row to remove, or tap a row to play. Long-press tracks or album tiles for Play next and Add to queue.
 - Playing an episode queues the remaining unplayed episodes in the same folder in filename order, wrapping to earlier unplayed episodes. Speed is stored by folder. Playback that reaches 95% marks a show episode complete.
 - The lyric view uses the matching .lrc file before embedded text. Positive offsets delay highlighting. Tap timed lines to seek. Sidecars continue to override embedded edits.
-- In Library → Playlists, the open-file icon imports UTF-8 M3U/M3U8 playlists. Unmatched entries are reported. Export through a playlist's options. Relative export uses the local directory of a document selected through Android's external storage provider. Other providers may expose only opaque identifiers, so Echo falls back to absolute paths.
-- Long-press an album and choose **Edit album tracks** to select a track. The editor rewrites MP3 ID3v2.3/2.4, FLAC, Ogg Vorbis and Opus. Other formats are read-only. Extended or unsynchronized ID3 tags and unusual multiplexed or chained Ogg layouts can be refused. Album art is converted to JPEG up to 1600 px. Editing needs free space for the original and a working copy. Keep independent backups. Android document providers cannot guarantee atomic writes across crashes or power loss.
+- In Library → Playlists, the open-file icon imports M3U/M3U8 playlists in UTF-8, or in Windows-1252 for older `.m3u` files. Importing the same file twice is detected. Unmatched entries are reported. Export through a playlist's options. Relative export uses the local directory of a document selected through Android's external storage provider. Other providers may expose only opaque identifiers, so Echo falls back to absolute paths.
+- Long-press an album and choose **Edit album tracks** to select a track. The editor rewrites MP3 ID3v2.3/2.4, FLAC, Ogg Vorbis, Opus and M4A/M4B. M4A edits rewrite only the metadata and check that the audio data is unchanged before replacing the file. Other formats are read-only. **Clean up** fills the fields with a tidied version of the title and artist for review: it removes video tags such as "(Official Video)" or "[HD]", strips " - Topic" and "VEVO" from channel names and splits "Artist - Title". It keeps "(feat. …)", "(Remix)", "(Live)" and similar. **Settings → Local library → Clean up YTDLnis tags** does the same for the whole library, with one Android permission prompt for all selected files. Extended or unsynchronized ID3 tags and unusual multiplexed or chained Ogg layouts can be refused. New cover art is cropped to a centered square and saved as a JPEG of up to 1200 px. Editing needs free space for the original and a working copy. Keep independent backups. Android document providers cannot guarantee atomic writes across crashes or power loss.
+
+## Backup and restore
+
+**Settings → Drive mode & backup → Back up** writes a JSON file with your playlists, play history, listening time, episode positions, hot cues, lyric offsets, favorites, play counts and every setting, including the equalizer. **Restore** merges a file into the current library. It matches songs by their ID and then by file path, and skips anything already there, so restoring the same file twice changes nothing. Songs that are missing from this library are counted as skipped. The app icon and the folder whitelist are not restored, because they depend on this phone. Folder rules, the saved queue and measured tempo are not included.
 
 ## Design references
 
@@ -90,12 +106,13 @@ Echo adapts these interaction ideas to a local library. The app builds queues on
 - `data/local` contains the Room schema, folder scanner, binary tag codecs, settings and Coil artwork fetcher.
 - `data/repository` provides library flows, tag transactions, playlist I/O and the playback interface.
 - `domain/usecase` handles browsing, search, lyrics, library mutations and queue selection.
-- `playback` owns the Media3 library service, Android Auto callbacks, audio effects, crossfading and transport state.
-- `viewmodel`, `ui` and `widget` contain the activity state, Material 3 screens and Glance widget.
+- `playback` owns the Media3 library service, Android Auto callbacks, audio effects, crossfading, transport state, shake detection, skip logging and the Quick Settings tile.
+- `viewmodel`, `ui` and `widget` contain the activity state, Material 3 screens and Glance widgets.
+- `AGENTS.md` and `CLAUDE.md` give coding agents the build commands, conventions and rules for this repository.
 
 ## Verification
 
-Run `scripts/verify-tags.sh` with FFmpeg and FFprobe installed for generated audio fixtures and decoded SHA-256 comparisons. It exercises MP3, Vorbis, Opus and FLAC edits as well as ALAC and WAV format parsing. The regular unit test task includes Robolectric Android 15 tests. The first run downloads the instrumented Android platform from Maven Central.
+Run `scripts/verify-tags.sh` with FFmpeg and FFprobe installed for generated audio fixtures and decoded SHA-256 comparisons. It exercises MP3, Vorbis, Opus, FLAC and M4A edits (faststart, moov-last and ALAC) as well as WAV format parsing. The regular unit test task includes Robolectric Android 15 tests. The first run downloads the instrumented Android platform from Maven Central.
 
 Before a release, check the following on target devices.
 
