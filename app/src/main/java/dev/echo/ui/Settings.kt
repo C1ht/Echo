@@ -414,11 +414,32 @@ fun TagScreen(t: Track) {
     var original by remember(t.id) { mutableStateOf<Map<String, String>?>(null) }
     var values by remember(t.id) { mutableStateOf(mapOf<String, String>()) }
     var busy by remember { mutableStateOf(false) }
-    var art by remember { mutableStateOf<Uri?>(null) }
+    var art by remember { mutableStateOf<Cover?>(null) }
     var error by remember { mutableStateOf("") }
     val context = LocalContext.current
     val uri = Uri.parse(t.uri)
-    val choose = rememberLauncherForActivityResult(GetContent()) { if (it != null) art = it }
+    val choose =
+        rememberLauncherForActivityResult(GetContent()) { picked ->
+            if (picked != null)
+                vm.run {
+                    try {
+                        art = vm.tags.cover(picked)
+                    } catch (e: Exception) {
+                        error = e.message ?: "Invalid image"
+                    }
+                }
+        }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(art) {
+        val jpeg = art?.jpeg
+        preview =
+            if (jpeg == null) null
+            else
+                withContext(Dispatchers.Default) {
+                    android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                        ?.asImageBitmap()
+                }
+    }
     LaunchedEffect(t.id) {
         runCatching { vm.tags.read(t) }
             .onSuccess {
@@ -461,8 +482,7 @@ fun TagScreen(t: Track) {
         }
     }
     BackHandler { if (!busy) nav.editor = null }
-    val supported =
-        t.path.substringAfterLast('.').lowercase() in listOf("mp3", "ogg", "oga", "opus", "flac")
+    val supported = writable(t.path)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
@@ -492,11 +512,26 @@ fun TagScreen(t: Track) {
             Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (art == null) Art(t, Modifier.size(144.dp))
-            else coil.compose.AsyncImage(art, "New artwork", Modifier.size(144.dp))
+            val image = preview
+            if (image == null) Art(t, Modifier.size(144.dp))
+            else Image(image, "New artwork", Modifier.size(144.dp))
             if (supported)
-                TextButton(onClick = { choose.launch("image/*") }) { Text("Replace cover art") }
-            else Text("This format is read-only. Tag writing supports MP3, FLAC, Vorbis and Opus.")
+                Row {
+                    TextButton(enabled = !busy, onClick = { choose.launch("image/*") }) {
+                        Text("Replace cover art")
+                    }
+                }
+            else
+                Text(
+                    "This format is read-only. Tag writing supports MP3, FLAC, Vorbis, Opus " +
+                        "and M4A."
+                )
+            if (art != null)
+                Text(
+                    "Cover art is cropped to a square, up to 1200 px.",
+                    color = Dim,
+                    fontSize = 13.sp,
+                )
             if (t.sidecar != null)
                 Text("The .lrc file takes priority over embedded lyrics.", color = Dim)
             editableFields.forEach { (key, label) ->

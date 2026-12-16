@@ -24,7 +24,11 @@ constructor(@ApplicationContext private val context: Context, private val scanne
 
     suspend fun fields(t: Track) =
         withContext(Dispatchers.IO) {
-            val embedded = Headers().apply { open(Uri.parse(t.uri)).use(::read) }.embedded(t.hz)
+            val uri = Uri.parse(t.uri)
+            val embedded =
+                if (t.path.substringAfterLast('.').lowercase() in listOf("m4a", "m4b"))
+                    open(uri).use { Mp4Tags.read(it) }.tags["LYRICS"].orEmpty()
+                else Headers().apply { open(uri).use(::read) }.embedded(t.hz)
             fun Int.field() = if (this == 0) "" else toString()
             editableFields.keys
                 .zip(
@@ -43,21 +47,26 @@ constructor(@ApplicationContext private val context: Context, private val scanne
                 .toMap()
         }
 
-    private fun cover(uri: Uri): Cover {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open(uri).use { BitmapFactory.decodeStream(it, null, opts) }
-        opts.inSampleSize = 1
-        while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1600) opts.inSampleSize *=
-            2
-        opts.inJustDecodeBounds = false
-        val image =
-            requireNotNull(open(uri).use { BitmapFactory.decodeStream(it, null, opts) }) {
-                "Invalid image"
-            }
-        val bytes = ByteArrayOutputStream()
-        check(image.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
-        return Cover(bytes.toByteArray(), image.width, image.height).also { image.recycle() }
-    }
+    /** Center-crop a picked image to a square of at most 1200 px and encode it as JPEG. */
+    suspend fun cover(uri: Uri): Cover =
+        withContext(Dispatchers.IO) {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            open(uri).use { BitmapFactory.decodeStream(it, null, opts) }
+            require(opts.outWidth > 0 && opts.outHeight > 0) { "Invalid image" }
+            opts.inSampleSize = SquareCrop.sample(opts.outWidth, opts.outHeight)
+            opts.inJustDecodeBounds = false
+            val image =
+                requireNotNull(open(uri).use { BitmapFactory.decodeStream(it, null, opts) }) {
+                    "Invalid image"
+                }
+            val crop = SquareCrop.of(image.width, image.height)
+            val square = Bitmap.createBitmap(image, crop.left, crop.top, crop.side, crop.side)
+            val scaled = Bitmap.createScaledBitmap(square, crop.size, crop.size, true)
+            val bytes = ByteArrayOutputStream()
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
+            listOf(image, square, scaled).distinct().forEach(Bitmap::recycle)
+            Cover(bytes.toByteArray(), crop.size, crop.size)
+        }
 
     private fun digest(stream: InputStream): ByteArray =
         stream.use {
@@ -80,7 +89,7 @@ constructor(@ApplicationContext private val context: Context, private val scanne
         }
     }
 
-    suspend fun save(t: Track, changes: Map<String, String>, artwork: Uri?) =
+    suspend fun save(t: Track, changes: Map<String, String>, cover: Cover?) =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val uri = Uri.parse(t.uri)
@@ -94,13 +103,15 @@ constructor(@ApplicationContext private val context: Context, private val scanne
                 var keep = false
                 try {
                     open(uri).use { src -> backup.outputStream().use { src.copyTo(it) } }
-                    val writer = TagWriter(changes, artwork?.let(::cover))
+                    val writer = TagWriter(changes, cover)
                     backup.inputStream().use { src ->
                         result.outputStream().buffered().use {
                             writer.rewrite(backup.extension, src, it)
                         }
                     }
                     check(result.length() > 0)
+                    if (backup.extension.lowercase() in listOf("m4a", "m4b"))
+                        Mp4Tags.verify(backup, result, changes, cover)
                     ensureActive()
                     check(digest(backup.inputStream()).contentEquals(digest(open(uri)))) {
                         "File changed during editing"
