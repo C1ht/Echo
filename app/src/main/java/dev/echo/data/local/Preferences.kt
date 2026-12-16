@@ -68,6 +68,8 @@ object Keys {
     // --- Library, watched folders & Skip Radar keys (add below) ---
 
     // --- Smart mixes & stats keys (add below) ---
+    val dailyFolders = stringSetPreferencesKey("dailyFolders")
+    val dailyMoods = stringSetPreferencesKey("dailyMoods")
 
     // --- Drive mode, widgets & backup keys (add below) ---
 

@@ -95,6 +95,7 @@ fun Sheets(name: String) {
         )
         when (name) {
             "Mix builder" -> MixBuilder()
+            "Daily mix" -> DailyMixOptions()
             "Equalizer", "Audio" -> AudioFx("Equalizer")
             "Speed" -> AudioFx("Speed & pitch")
             "Queue" -> Queue(now)

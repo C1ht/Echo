@@ -20,6 +20,8 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
         stateIn(viewModelScope, SharingStarted.Eagerly, initial)
 
     val recap = library.recap
+    val history = library.history
+    val features = library.features.live(emptyList())
     val db = library.catalog.live(Catalog())
     val initialTab =
         viewModelScope.async {
