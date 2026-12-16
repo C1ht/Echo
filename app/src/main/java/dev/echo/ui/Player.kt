@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -695,10 +696,11 @@ fun LyricsScreen(t: Track) {
     var following by remember(t.id) { mutableStateOf(true) }
     val scrolling by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(scrolling) { if (scrolling) following = false }
-    val context = LocalContext.current
-    val tint = Tint.current
     var selecting by remember(t.id) { mutableStateOf(false) }
     val chosen = remember(t.id, lines) { mutableStateListOf<Int>() }
+    var editing by remember(t.id) { mutableStateOf(false) }
+    var card by remember(t.id) { mutableStateOf<String?>(null) }
+    val smooth = smoothPosition(now)
     BackHandler { if (selecting) selecting = false else nav.lyrics = false }
     LaunchedEffect(active, t.id, selecting, following) {
         if (!selecting && following && active >= 0) {
@@ -706,123 +708,140 @@ fun LyricsScreen(t: Track) {
             else list.scrollToItem(active)
         }
     }
-    Backdrop(t) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Top(
-                if (selecting) "Select lines" else "Lyrics",
-                { if (selecting) selecting = false else nav.lyrics = false },
-            ) {
-                if (selecting) {
-                    TextButton(
-                        enabled = chosen.isNotEmpty(),
-                        onClick = {
-                            val quote = chosen.sorted().joinToString("\n") { lines[it].text }
-                            vm.run { shareLyrics(context, t, quote, tint.toArgb()) }
-                        },
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(t) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                Top(
+                    if (selecting) "Select lines" else "Lyrics",
+                    { if (selecting) selecting = false else nav.lyrics = false },
+                ) {
+                    if (selecting) {
+                        TextButton(
+                            enabled = chosen.isNotEmpty(),
+                            onClick = {
+                                card = chosen.sorted().joinToString("\n") { lines[it].text }
+                            },
+                        ) {
+                            Text("Create card · " + chosen.size)
+                        }
+                    } else {
+                        Btn(Icons.Rounded.Edit, "Edit lyrics") { editing = true }
+                        if (lines.isNotEmpty())
+                            Btn(Icons.Rounded.Share, "Share lyric card") {
+                                chosen.clear()
+                                if (active >= 0) chosen.add(active)
+                                selecting = true
+                            }
+                    }
+                }
+                if (!selecting && lines.firstOrNull()?.time != null)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Share PNG · " + chosen.size)
+                        TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
+                        Text("${offset/1000f}s")
+                        TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
                     }
-                } else if (lines.isNotEmpty())
-                    Btn(Icons.Rounded.Share, "Share lyric card") {
-                        chosen.clear()
-                        if (active >= 0) chosen.add(active)
-                        selecting = true
+                if (!following && !selecting && active >= 0)
+                    FilledTonalButton(
+                        onClick = { following = true },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Follow")
                     }
-            }
-            if (!selecting && lines.firstOrNull()?.time != null)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
-                    Text("${offset/1000f}s")
-                    TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
+                if (lines.isEmpty()) {
+                    Empty("No lyrics for this track.")
+                    FilledTonalButton(
+                        onClick = { editing = true },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Add lyrics")
+                    }
                 }
-            if (!following && !selecting && active >= 0)
-                FilledTonalButton(
-                    onClick = { following = true },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                LazyColumn(
+                    Modifier.weight(1f).fadingEdges(top = 56.dp, bottom = 120.dp),
+                    state = list,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
                 ) {
-                    Text("Follow")
-                }
-            if (lines.isEmpty()) Empty("No lyrics for this track.")
-            LazyColumn(
-                Modifier.weight(1f).fadingEdges(top = 56.dp, bottom = 120.dp),
-                state = list,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
-            ) {
-                itemsIndexed(lines) { i, line ->
-                    val focus = if (selecting) i in chosen else i == active
-                    val emphasis by
-                        animateFloatAsState(
-                            if (focus) 1f else 0f,
-                            spring(.78f, 230f),
-                            label = "Active lyric",
-                        )
-                    val color by
-                        animateColorAsState(
-                            if (selecting && focus) Accent
-                            else if (focus || (!selecting && line.time == null)) Ink
-                            else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
-                            label = "Line",
-                        )
-                    val text =
-                        if (!selecting && i == active && line.words.isNotEmpty())
-                            buildAnnotatedString {
-                                line.words.forEach {
-                                    withStyle(
-                                        SpanStyle(color = if (it.time <= time) Accent else Ink)
-                                    ) {
-                                        append(it.text)
+                    itemsIndexed(lines) { i, line ->
+                        val focus = if (selecting) i in chosen else i == active
+                        val emphasis by
+                            animateFloatAsState(
+                                if (focus) 1f else 0f,
+                                spring(.78f, 230f),
+                                label = "Active lyric",
+                            )
+                        val color by
+                            animateColorAsState(
+                                if (selecting && focus) Accent
+                                else if (focus || (!selecting && line.time == null)) Ink
+                                else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
+                                label = "Line",
+                            )
+                        // Karaoke: each word fills with the accent as it is sung.
+                        val text =
+                            if (!selecting && i == active && line.words.isNotEmpty()) {
+                                val end = lines.getOrNull(i + 1)?.time
+                                val fill = Lrc.fill(line.words, smooth.value - offset, end)
+                                buildAnnotatedString {
+                                    line.words.forEachIndexed { k, word ->
+                                        withStyle(SpanStyle(color = lerp(Ink, Accent, fill[k]))) {
+                                            append(word.text)
+                                        }
                                     }
                                 }
-                            }
-                        else AnnotatedString(line.text)
-                    Text(
-                        text,
-                        Modifier.fillMaxWidth()
-                            .graphicsLayer {
-                                transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
-                                scaleX = if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
-                                scaleY = scaleX
-                                translationY =
-                                    if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx() else 0f
-                            }
-                            .clip(CardShape)
-                            .background(
-                                if (selecting && focus) Accent.copy(.12f) else Color.Transparent
-                            )
-                            .clickable(enabled = selecting || line.time != null) {
-                                if (selecting) {
-                                    if (!chosen.remove(i)) {
-                                        if (chosen.size < 8) chosen.add(i)
-                                        else vm.messages.tryEmit("Choose up to eight lines")
-                                    }
-                                } else
-                                    line.time?.let {
-                                        following = true
-                                        vm.audio.seek((it + offset).coerceAtLeast(0))
-                                    }
-                            }
-                            .padding(vertical = 11.dp),
-                        fontSize = font.sp,
-                        textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                        lineHeight = (font + 9).sp,
-                        color = color,
-                        fontWeight = FontWeight.Bold,
-                    )
+                            } else AnnotatedString(line.text)
+                        Text(
+                            text,
+                            Modifier.fillMaxWidth()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
+                                    scaleX =
+                                        if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
+                                    scaleY = scaleX
+                                    translationY =
+                                        if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx()
+                                        else 0f
+                                }
+                                .clip(CardShape)
+                                .background(
+                                    if (selecting && focus) Accent.copy(.12f) else Color.Transparent
+                                )
+                                .clickable(enabled = selecting || line.time != null) {
+                                    if (selecting) {
+                                        if (!chosen.remove(i)) {
+                                            if (chosen.size < 5) chosen.add(i)
+                                            else vm.messages.tryEmit("Choose up to five lines")
+                                        }
+                                    } else
+                                        line.time?.let {
+                                            following = true
+                                            vm.audio.seek((it + offset).coerceAtLeast(0))
+                                        }
+                                }
+                                .padding(vertical = 11.dp),
+                            fontSize = font.sp,
+                            textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                            lineHeight = (font + 9).sp,
+                            color = color,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
-            }
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Names(t.title, t.artist, Modifier.weight(1f))
-                Btn(
-                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    "Play or pause",
-                ) {
-                    vm.audio.toggle()
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Names(t.title, t.artist, Modifier.weight(1f))
+                    Btn(
+                        if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        "Play or pause",
+                    ) {
+                        vm.audio.toggle()
+                    }
                 }
             }
         }
+        if (editing) LyricsEditor(t) { editing = false }
+        card?.let { quote -> CardStudio(t, quote) { card = null } }
     }
 }

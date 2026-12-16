@@ -116,6 +116,12 @@ object Lrc {
      * Estimates the playback position between player updates, which arrive every few hundred ms.
      * The guess never runs more than [limit] ms past the last update.
      */
-    fun extrapolate(position: Long, updatedAt: Long, now: Long, playing: Boolean, limit: Long = 400) =
+    fun extrapolate(
+        position: Long,
+        updatedAt: Long,
+        now: Long,
+        playing: Boolean,
+        limit: Long = 400,
+    ) =
         if (!playing) position else position + (now - updatedAt).coerceIn(0, limit)
 }
