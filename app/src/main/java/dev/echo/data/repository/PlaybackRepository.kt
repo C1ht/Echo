@@ -1,0 +1,36 @@
+package dev.echo.data.repository
+
+import dev.echo.data.local.Track
+import dev.echo.playback.Now
+import kotlinx.coroutines.flow.StateFlow
+
+interface PlaybackRepository {
+    val connected: StateFlow<Boolean>
+    val state: StateFlow<Now>
+
+    suspend fun connect()
+
+    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false)
+
+    fun toggle()
+
+    fun next()
+
+    fun previous()
+
+    fun seek(time: Long)
+
+    fun shuffle()
+
+    fun repeat()
+
+    fun sleep(minutes: Int)
+
+    fun queue(items: List<Track>, next: Boolean)
+
+    fun move(a: Int, b: Int)
+
+    fun remove(index: Int)
+
+    fun jump(index: Int)
+}

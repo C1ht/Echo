@@ -1,0 +1,148 @@
+package dev.echo.widget
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.*
+import androidx.glance.action.*
+import androidx.glance.appwidget.*
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.layout.*
+import androidx.glance.text.*
+import androidx.glance.unit.ColorProvider
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import dagger.hilt.*
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import dev.echo.MainActivity
+import dev.echo.R
+import dev.echo.data.local.*
+import dev.echo.playback.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.await
+import org.json.JSONArray
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface WidgetDependencies {
+    fun playback(): Playback
+
+    fun dao(): LibraryDao
+}
+
+private fun Context.dependencies() =
+    EntryPointAccessors.fromApplication(applicationContext, WidgetDependencies::class.java)
+
+class WidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget = EchoWidget()
+}
+
+private val command = ActionParameters.Key<String>("command")
+
+class WidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        withContext(Dispatchers.Main) {
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            try {
+                val controller = future.await()
+                withTimeoutOrNull(3000) {
+                    context.dependencies().playback().state.first { it.id != null }
+                }
+                when (parameters[command]) {
+                    "previous" -> controller.seekToPreviousMediaItem()
+                    "next" -> controller.seekToNextMediaItem()
+                    else ->
+                        if (controller.isPlaying) controller.pause()
+                        else {
+                            if (
+                                controller.playbackState ==
+                                    androidx.media3.common.Player.STATE_ENDED
+                            )
+                                controller.seekToDefaultPosition(0)
+                            controller.prepare()
+                            controller.play()
+                        }
+                }
+            } finally {
+                MediaController.releaseFuture(future)
+            }
+        }
+    }
+}
+
+class EchoWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val dependencies = context.dependencies()
+        val state = dependencies.playback().state.value
+        val dao = dependencies.dao()
+        val key = state.id ?: dao.transport()?.let { JSONArray(it.queue).optString(it.index) }
+        val track = key?.let { dao.get(it) }
+        val bitmap = track?.art?.bitmap(context, 96)
+        val playing = dependencies.playback().service != null && state.playing
+        provideContent {
+            Row(
+                GlanceModifier.fillMaxSize().background(Color(0xff181818)).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    if (bitmap == null) ImageProvider(R.drawable.echo) else ImageProvider(bitmap),
+                    "Open Echo",
+                    GlanceModifier.size(54.dp).clickable(actionStartActivity<MainActivity>()),
+                    contentScale = ContentScale.Crop,
+                )
+                Column(
+                    GlanceModifier.defaultWeight()
+                        .padding(horizontal = 10.dp)
+                        .clickable(actionStartActivity<MainActivity>())
+                ) {
+                    Text(
+                        track?.title ?: "Echo",
+                        style =
+                            TextStyle(
+                                color = ColorProvider(Color.White),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        maxLines = 1,
+                    )
+                    Text(
+                        track?.artist ?: "Open library",
+                        style = TextStyle(color = ColorProvider(Color.LightGray), fontSize = 12.sp),
+                        maxLines = 1,
+                    )
+                }
+                if (track != null) {
+                    Control("previous", android.R.drawable.ic_media_previous)
+                    Control(
+                        if (playing) "pause" else "play",
+                        if (playing) android.R.drawable.ic_media_pause
+                        else android.R.drawable.ic_media_play,
+                    )
+                    Control("next", android.R.drawable.ic_media_next)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Control(value: String, icon: Int) {
+        Image(
+            ImageProvider(icon),
+            value,
+            GlanceModifier.size(40.dp)
+                .clickable(actionRunCallback<WidgetAction>(actionParametersOf(command to value)))
+                .padding(6.dp),
+        )
+    }
+}

@@ -1,0 +1,125 @@
+package dev.echo.domain.usecase
+
+import dev.echo.data.local.Track
+import dev.echo.data.repository.Catalog
+
+data class Shelf(
+    val title: String,
+    val items: List<Track>,
+    val kind: String,
+    val key: String = title,
+    val subtitle: String = "",
+) {
+    val added = items.maxOfOrNull { it.added } ?: 0L
+    val plays = items.sumOf { it.plays }
+    val duration = items.sumOf { it.duration }
+    val last = items.maxOfOrNull { it.lastPlayed } ?: 0L
+    val single
+        get() = kind == "Songs" || kind == "Episodes" || kind == "Lyrics"
+
+    val cover
+        get() = items.firstOrNull()
+}
+
+fun Track.row(kind: String = if (podcast) "Episodes" else "Songs") =
+    Shelf(title, listOf(this), kind, id, artist)
+
+fun List<Track>.albums() =
+    groupBy { it.albumId }
+        .map { (id, list) ->
+            Shelf(list.first().album, list, "Albums", id, list.first().albumArtist)
+        }
+
+fun List<Track>.folders() =
+    groupBy { it.folder }
+        .map { (path, list) -> Shelf(path.substringAfterLast('/'), list, "Folders", path, path) }
+
+fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
+    when (kind) {
+        "Albums" -> source.filterNot { it.podcast }.albums()
+        "Artists" ->
+            source
+                .filterNot { it.podcast }
+                .flatMap { t -> listOf(t.artist, t.albumArtist).distinct().map { it to t } }
+                .groupBy({ it.first }, { it.second })
+                .map { Shelf(it.key, it.value, kind) }
+        "Playlists" -> playlists.map { Shelf(it.name, playlist(it.id), kind, it.id.toString()) }
+        "Podcasts" -> source.filter { it.podcast }.map { it.row() }
+        "Folders" -> source.folders()
+        else -> source.filterNot { it.podcast }.map { it.row() }
+    }
+
+fun List<Shelf>.ordered(sort: String?) =
+    when (sort) {
+        "Alphabetical" -> sortedBy { it.title.lowercase() }
+        "Most Played" -> sortedByDescending { it.plays }
+        "Duration" -> sortedByDescending { it.duration }
+        "Year" -> sortedByDescending { it.cover?.year }
+        else -> sortedByDescending { it.added }
+    }
+
+fun Catalog.search(raw: String, filter: String): List<Shelf> {
+    val q = raw.trim()
+    if (q.isEmpty()) return emptyList()
+    val result = mutableListOf<Shelf>()
+    for (kind in
+        listOf("Songs", "Albums", "Artists", "Podcasts", "Playlists", "Folders", "Lyrics")) {
+        if (filter != "All" && kind != filter) continue
+        if (kind == "Lyrics") {
+            result +=
+                tracks
+                    .filter { lyrics[it.id]?.text?.contains(q, true) == true }
+                    .map { it.row("Lyrics") }
+        } else
+            result +=
+                groups(kind).filter { it.title.contains(q, true) || it.subtitle.contains(q, true) }
+    }
+    return result
+}
+
+fun Catalog.home(filter: String): Map<String, List<Shelf>> {
+    val source = tracks.filter { filter == "All" || (filter == "Podcasts") == it.podcast }
+    val albums = source.filterNot { it.podcast }.albums()
+    val shows = source.filter { it.podcast }.folders()
+    val lists =
+        groups("Playlists").filter {
+            it.items.any { t -> filter == "All" || t.podcast == (filter == "Podcasts") }
+        }
+    val recent =
+        (albums + shows + lists).sortedWith(
+            compareByDescending<Shelf> { it.last }.thenByDescending { it.added }
+        )
+    val ongoing =
+        source
+            .filter { t ->
+                t.podcast && progress[t.id]?.let { !it.done && it.position > 0 } == true
+            }
+            .sortedByDescending { progress[it.id]?.updated }
+            .map { it.row() }
+    val mixed = albums + source.map { it.row() }
+    val cutoff = System.currentTimeMillis() - 30L * 86400000
+    return linkedMapOf(
+        "Recents" to recent.take(6),
+        "Continue Listening" to ongoing.take(30),
+        "Recently Added" to mixed.sortedByDescending { it.added }.take(30),
+        "Heavy Rotation" to mixed.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(30),
+        "Rediscover" to
+            source
+                .filter { it.lastPlayed in 1 until cutoff }
+                .sortedBy { it.lastPlayed }
+                .take(30)
+                .map { it.row() },
+    )
+}
+
+fun Catalog.smart(source: List<Track> = tracks) =
+    listOf(
+        Shelf("Favorites", source.filter { it.favorite }, "Smart"),
+        Shelf(
+            "Most Played",
+            source.filter { it.plays > 0 }.sortedByDescending { it.plays },
+            "Smart",
+        ),
+        Shelf("Recently Added", source.sortedByDescending { it.added }.take(100), "Smart"),
+        Shelf("Never Played", source.filter { it.plays == 0 }, "Smart"),
+    )

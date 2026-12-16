@@ -1,0 +1,124 @@
+package dev.echo.data.repository
+
+import android.content.*
+import android.database.ContentObserver
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.datastore.preferences.core.Preferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.echo.data.local.*
+import javax.inject.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.*
+
+data class Catalog(
+    val tracks: List<Track> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val entries: List<Entry> = emptyList(),
+    val progress: Map<String, PodcastProgress> = emptyMap(),
+    val lyrics: Map<String, Lyrics> = emptyMap(),
+) {
+    val index by lazy { tracks.associateBy { it.id } }
+
+    fun playlist(id: Long) = entries.filter { it.playlistId == id }.mapNotNull { index[it.trackId] }
+}
+
+@Singleton
+class LibraryRepository
+@Inject
+constructor(
+    @ApplicationContext private val context: Context,
+    private val dao: LibraryDao,
+    private val scanner: Scanner,
+    private val settings: Settings,
+) {
+    val catalog =
+        combine(dao.tracks(), dao.lists(), dao.entries(), dao.progress(), dao.lyrics()) {
+                tracks,
+                lists,
+                entries,
+                progress,
+                lyrics ->
+                Catalog(
+                    tracks,
+                    lists,
+                    entries,
+                    progress.associateBy { it.id },
+                    lyrics.associateBy { it.id },
+                )
+            }
+            .flowOn(Dispatchers.Default)
+    val rules = dao.rules()
+    val options = settings.flow
+    val status = scanner.status.asStateFlow()
+
+    suspend fun refresh() = scanner.scan()
+
+    suspend fun favorite(id: String) = dao.heart(id)
+
+    suspend fun shift(id: String, delta: Long) = dao.shift(id, delta)
+
+    suspend fun save(name: String, ids: List<String>, list: Long?) = dao.playlist(name, ids, list)
+
+    suspend fun delete(id: Long) = dao.deleteList(id)
+
+    suspend fun remove(list: Long, ordinal: Int) = dao.remove(list, ordinal)
+
+    suspend fun <T> set(key: Preferences.Key<T>, value: T) {
+        settings.set(key, value)
+        if (key == Keys.classify || key == Keys.whitelist) refresh()
+    }
+
+    suspend fun rule(rule: FolderRule, remove: Boolean = false) {
+        if (remove) {
+            dao.forget(rule.path)
+            rule.tree?.let { tree ->
+                val uri = Uri.parse(tree)
+                context.contentResolver.persistedUriPermissions
+                    .firstOrNull { it.uri == uri }
+                    ?.let {
+                        context.contentResolver.releasePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                (if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                else 0),
+                        )
+                    }
+            }
+        } else dao.save(rule)
+        refresh()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    suspend fun observe() {
+        combine(options.map { it[Keys.automatic] != false }.distinctUntilChanged(), rules) {
+                enabled,
+                folders ->
+                enabled to folders
+            }
+            .flatMapLatest { (enabled, folders) ->
+                if (!enabled) emptyFlow()
+                else
+                    callbackFlow<Unit> {
+                        val observer =
+                            object : ContentObserver(null) {
+                                override fun onChange(selfChange: Boolean) {
+                                    trySend(Unit)
+                                }
+                            }
+                        val cr = context.contentResolver
+                        (listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) +
+                                folders.mapNotNull { it.tree?.let(Uri::parse) })
+                            .forEach {
+                                runCatching { cr.registerContentObserver(it, true, observer) }
+                            }
+                        trySend(Unit)
+                        awaitClose { cr.unregisterContentObserver(observer) }
+                    }
+            }
+            .debounce(1300)
+            .conflate()
+            .collect { refresh() }
+    }
+}

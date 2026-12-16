@@ -1,0 +1,45 @@
+package dev.echo.domain.usecase
+
+import androidx.datastore.preferences.core.Preferences
+import dev.echo.data.local.*
+import dev.echo.data.repository.LibraryRepository
+import javax.inject.Inject
+
+class Library
+@Inject
+constructor(
+    private val repo: LibraryRepository,
+    private val files: dev.echo.data.repository.PlaylistFiles,
+) {
+    suspend fun load(uri: android.net.Uri, db: dev.echo.data.repository.Catalog) =
+        files.read(uri, db)
+
+    suspend fun export(uri: android.net.Uri, items: List<Track>, relative: Boolean) =
+        files.write(uri, items, relative)
+
+    val catalog = repo.catalog
+    val rules = repo.rules
+    val options = repo.options
+    val status = repo.status
+
+    suspend fun observe() = repo.observe()
+
+    suspend fun scan() = repo.refresh()
+
+    suspend fun favorite(track: Track) = repo.favorite(track.id)
+
+    suspend fun shift(track: Track, delta: Long) = repo.shift(track.id, delta)
+
+    suspend fun save(name: String, items: List<Track>, list: Long? = null) {
+        require(name.isNotBlank())
+        repo.save(name.trim(), items.map { it.id }, list)
+    }
+
+    suspend fun delete(id: Long) = repo.delete(id)
+
+    suspend fun remove(list: Long, ordinal: Int) = repo.remove(list, ordinal)
+
+    suspend fun <T> set(key: Preferences.Key<T>, value: T) = repo.set(key, value)
+
+    suspend fun rule(rule: FolderRule, remove: Boolean = false) = repo.rule(rule, remove)
+}

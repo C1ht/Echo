@@ -1,0 +1,365 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+)
+
+package dev.echo.ui
+
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.echo.data.local.*
+import dev.echo.domain.usecase.*
+import dev.echo.playback.*
+import kotlin.math.roundToInt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+@Composable
+fun Action(label: String, icon: ImageVector, click: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(onClick = click)
+            .padding(horizontal = 21.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Accent)
+        Text(label, Modifier.padding(start = 16.dp), fontSize = 16.sp)
+    }
+}
+
+@Composable
+fun Sheets(name: String) {
+    val nav = Nav.current
+    val vm = VM.current
+    val now by vm.audio.state.collectAsStateWithLifecycle()
+    val t = Active.current
+    val prefs = Pref.current
+    val data = DB.current
+    var relative by remember { mutableStateOf(false) }
+    val export =
+        rememberLauncherForActivityResult(CreateDocument("audio/x-mpegurl")) { uri ->
+            if (uri != null) nav.menu?.let { vm.export(uri, it.items, relative) }
+            nav.sheet = ""
+        }
+    fun close() {
+        nav.sheet = ""
+    }
+    ModalBottomSheet(
+        onDismissRequest = ::close,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Title(name, Modifier.padding(start = 20.dp, bottom = 15.dp))
+        when (name) {
+            "Equalizer" -> EqualizerSheet()
+            "Queue" -> Queue(now)
+            "Sleep timer" -> {
+                if (now.sleep != 0L)
+                    Action(
+                        if (now.sleep < 0) "Cancel end of track"
+                        else "Cancel · ${clock(now.sleep)} left",
+                        Icons.Rounded.Close,
+                    ) {
+                        vm.audio.sleep(0)
+                        close()
+                    }
+                listOf(5, 15, 30, 45, 60, -1).forEach {
+                    Action(
+                        if (it < 0) "End of track or episode" else "$it minutes",
+                        Icons.Rounded.Bedtime,
+                    ) {
+                        vm.audio.sleep(it)
+                        close()
+                    }
+                }
+            }
+            "Speed" ->
+                if (t != null) {
+                    val key = Keys.speed(t.folder)
+                    val speed = prefs[key] ?: 20
+                    var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
+                    Column(Modifier.padding(20.dp)) {
+                        Label(t.folder)
+                        Title("${draft.roundToInt()/20f}×")
+                        Slider(
+                            draft,
+                            { draft = it },
+                            valueRange = 10f..60f,
+                            steps = 49,
+                            onValueChangeFinished = { vm.set(key, draft.roundToInt()) },
+                        )
+                        Row {
+                            TextButton(onClick = { vm.set(key, (speed - 1).coerceAtLeast(10)) }) {
+                                Text("−0.05×")
+                            }
+                            TextButton(onClick = { vm.set(key, 20) }) { Text("Reset") }
+                            TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) {
+                                Text("+0.05×")
+                            }
+                        }
+                    }
+                }
+            "Edit album tracks" ->
+                LazyColumn {
+                    items(nav.menu?.items.orEmpty()) { item ->
+                        Action(item.title, Icons.Rounded.Edit) {
+                            nav.editor = item
+                            close()
+                        }
+                    }
+                }
+            "Options" ->
+                nav.menu?.let { s ->
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Names(
+                            s.title,
+                            s.description(),
+                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        )
+                        val track = s.cover
+                        if (s.single && track != null) {
+                            Action(
+                                if (track.favorite) "Remove from favorites" else "Add to favorites",
+                                Icons.Rounded.Favorite,
+                            ) {
+                                vm.heart(track)
+                                close()
+                            }
+                            val playlist =
+                                nav.detail?.takeIf { it.kind == "Playlists" }?.key?.toLongOrNull()
+                            if (playlist != null) {
+                                val entry =
+                                    data.entries.firstOrNull {
+                                        it.playlistId == playlist && it.trackId == track.id
+                                    }
+                                if (entry != null)
+                                    Action(
+                                        "Remove from playlist",
+                                        Icons.Rounded.RemoveCircleOutline,
+                                    ) {
+                                        vm.remove(playlist, entry.ordinal)
+                                        close()
+                                    }
+                            }
+                        }
+                        Action("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
+                            vm.audio.queue(s.items, true)
+                            close()
+                        }
+                        Action("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) {
+                            vm.audio.queue(s.items, false)
+                            close()
+                        }
+                        Action("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                            nav.save = s.items
+                            close()
+                        }
+                        if (s.single && track != null)
+                            Action("Edit tags", Icons.Rounded.Edit) {
+                                nav.editor = track
+                                close()
+                            }
+                        if (s.kind == "Albums")
+                            Action("Edit album tracks", Icons.Rounded.Edit) {
+                                nav.sheet = "Edit album tracks"
+                            }
+                        if (s.kind in listOf("Playlists", "Smart"))
+                            Action("Export playlist", Icons.Rounded.FileUpload) {
+                                nav.sheet = "Export"
+                            }
+                        if (s.kind == "Playlists")
+                            Action("Delete playlist", Icons.Rounded.DeleteOutline) {
+                                nav.sheet = "Delete playlist?"
+                            }
+                    }
+                }
+            "Export" ->
+                listOf("m3u8", "m3u").forEach { extension ->
+                    listOf(true, false).forEach { local ->
+                        Action(
+                            ".$extension · " + if (local) "Relative paths" else "Absolute paths",
+                            Icons.Rounded.FileUpload,
+                        ) {
+                            relative = local
+                            export.launch(nav.menu?.title + "." + extension)
+                        }
+                    }
+                }
+            "Delete playlist?" -> {
+                Action("Delete playlist and keep audio files", Icons.Rounded.Delete) {
+                    nav.menu?.key?.toLongOrNull()?.let { vm.delete(it) }
+                    nav.detail = null
+                    close()
+                }
+                Action("Cancel", Icons.Rounded.Close, ::close)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+fun Queue(now: Now) {
+    val data = DB.current
+    val vm = VM.current
+    val nav = Nav.current
+    val list = rememberLazyListState(now.index.coerceAtLeast(0))
+    val height = with(LocalDensity.current) { 68.dp.toPx() }
+    var dragged by remember { mutableIntStateOf(-1) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val localScope = rememberCoroutineScope()
+    Action("Save queue as playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
+        nav.save = now.ids.mapNotNull(data.index::get)
+        nav.sheet = ""
+    }
+    LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.74f), state = list) {
+        itemsIndexed(now.ids) { i, id ->
+            val t = data.index[id]
+            var x by remember(id) { mutableFloatStateOf(0f) }
+            Row(
+                Modifier.height(68.dp)
+                    .fillMaxWidth()
+                    .zIndex(if (dragged == i) 1f else 0f)
+                    .graphicsLayer {
+                        translationX = x
+                        translationY = if (dragged == i) offset else 0f
+                    }
+                    .background(if (dragged == i) Raised else MaterialTheme.colorScheme.surface)
+                    .pointerInput(i, id) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (kotlin.math.abs(x) > size.width / 3) vm.audio.remove(i)
+                                x = 0f
+                            },
+                            onDragCancel = { x = 0f },
+                        ) { c, dx ->
+                            c.consume()
+                            x += dx
+                        }
+                    }
+                    .clickable { vm.audio.jump(i) }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Art(t, Modifier.size(46.dp))
+                Names(
+                    t?.title ?: id.substringAfterLast('/'),
+                    t?.artist.orEmpty(),
+                    Modifier.weight(1f).padding(horizontal = 14.dp),
+                    i == now.index,
+                )
+                Icon(
+                    Icons.Rounded.DragHandle,
+                    "Drag to reorder",
+                    Modifier.size(46.dp)
+                        .pointerInput(i, now.ids) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    dragged = i
+                                    offset = 0f
+                                },
+                                onDragCancel = { dragged = -1 },
+                                onDragEnd = {
+                                    vm.audio.move(
+                                        i,
+                                        (i + (offset / height).roundToInt()).coerceIn(
+                                            now.ids.indices
+                                        ),
+                                    )
+                                    dragged = -1
+                                },
+                            ) { c, dy ->
+                                c.consume()
+                                offset += dy
+                                val target = i + (offset / height).roundToInt()
+                                val range = list.layoutInfo.visibleItemsInfo
+                                if (
+                                    range.isNotEmpty() &&
+                                        (target > range.last().index ||
+                                            target < range.first().index)
+                                )
+                                    localScope.launch { list.scrollBy(dy) }
+                            }
+                        }
+                        .padding(9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SaveDialog(items: List<Track>) {
+    val vm = VM.current
+    val nav = Nav.current
+    val data = DB.current
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { nav.save = null },
+        title = { Title("Save playlist") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    name,
+                    { name = it },
+                    label = { Text("New playlist name") },
+                    singleLine = true,
+                )
+                if (items.isNotEmpty())
+                    LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                        items(data.playlists) { playlist ->
+                            Action(playlist.name, Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                                vm.save(playlist.name, items, playlist.id)
+                                nav.save = null
+                            }
+                        }
+                    }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    vm.save(name, items)
+                    nav.save = null
+                },
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = { TextButton(onClick = { nav.save = null }) { Text("Cancel") } },
+    )
+}

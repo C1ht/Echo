@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ECHO_TEST_AUDIO="$(mktemp -d)"
+for ext in mp3 flac ogg opus; do
+    ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -metadata title=Initial \
+        -metadata REPLAYGAIN_TRACK_GAIN='-3.5 dB' "$ECHO_TEST_AUDIO/test.$ext"
+done
+ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -c:a alac "$ECHO_TEST_AUDIO/apple.m4a"
+ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -c:a pcm_s24le "$ECHO_TEST_AUDIO/pcm.wav"
+./gradlew testDebugUnitTest --rerun-tasks
+for ext in mp3 flac ogg opus; do
+    for name in test edited; do
+        ffmpeg -v error -i "$ECHO_TEST_AUDIO/$name.$ext" -map 0:a:0 -f hash -hash sha256 - > "$ECHO_TEST_AUDIO/$name.hash"
+    done
+    cmp "$ECHO_TEST_AUDIO/test.hash" "$ECHO_TEST_AUDIO/edited.hash"
+    ffprobe -v error -show_entries stream_tags:format_tags "$ECHO_TEST_AUDIO/edited.$ext" | grep -F "Word"
+    echo "$ext decoded audio matches"
+done

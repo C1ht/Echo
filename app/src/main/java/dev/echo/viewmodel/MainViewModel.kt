@@ -1,0 +1,103 @@
+package dev.echo.viewmodel
+
+import android.net.Uri
+import androidx.datastore.preferences.core.*
+import androidx.lifecycle.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.echo.data.local.*
+import dev.echo.data.repository.Catalog
+import dev.echo.domain.usecase.*
+import dev.echo.playback.*
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+@HiltViewModel
+class MainViewModel
+@Inject
+constructor(private val library: Library, val audio: Listen, val tags: EditTags) : ViewModel() {
+    private fun <T> Flow<T>.live(initial: T) =
+        stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    val db = library.catalog.live(Catalog())
+    val prefs = library.options.live(emptyPreferences())
+    val rules = library.rules.live(emptyList())
+    val scan = library.status
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val query = MutableStateFlow("")
+    val category = MutableStateFlow("All")
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    val results =
+        combine(query.debounce(180), category, db) { q, c, d -> Triple(q, c, d) }
+            .mapLatest { (q, c, d) -> withContext(Dispatchers.Default) { d.search(q, c) } }
+            .live(emptyList())
+
+    init {
+        run { library.observe() }
+        run { audio.connect() }
+    }
+
+    fun run(action: suspend () -> Unit) =
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.emit(e.message ?: "Action unavailable")
+            }
+        }
+
+    fun load(uri: Uri) = run { messages.emit(library.load(uri, db.value)) }
+
+    fun export(uri: Uri, list: List<Track>, relative: Boolean) = run {
+        messages.emit(library.export(uri, list, relative))
+    }
+
+    fun voiceSearch(query: String) = run {
+        val catalog = library.catalog.first()
+        val matches =
+            withContext(Dispatchers.Default) {
+                catalog.tracks.filter {
+                    it.title.contains(query, true) ||
+                        it.artist.contains(query, true) ||
+                        it.album.contains(query, true)
+                }
+            }
+        if (matches.isEmpty()) messages.emit("No matching audio in the library")
+        else {
+            check(withTimeoutOrNull(5000) { audio.connected.first { it } } == true) {
+                "Player unavailable"
+            }
+            audio.start(catalog, matches, 0, query.isBlank(), false)
+        }
+    }
+
+    fun refresh() = run { library.scan() }
+
+    fun rule(item: FolderRule, remove: Boolean = false) = run { library.rule(item, remove) }
+
+    fun <T> set(key: Preferences.Key<T>, value: T) = run { library.set(key, value) }
+
+    fun heart(track: Track) = run { library.favorite(track) }
+
+    fun shift(t: Track, delta: Long) = run { library.shift(t, delta) }
+
+    fun save(name: String, items: List<Track>, list: Long? = null) = run {
+        library.save(name, items, list)
+        messages.emit("Saved to $name")
+    }
+
+    fun delete(id: Long) = run { library.delete(id) }
+
+    fun remove(list: Long, ordinal: Int) = run { library.remove(list, ordinal) }
+
+    fun play(
+        list: List<Track>,
+        index: Int = 0,
+        shuffle: Boolean = false,
+        explicit: Boolean = false,
+    ) = run { audio.start(db.value, list, index, shuffle, explicit) }
+
+    fun tree(uri: Uri, mode: Mode) = rule(FolderRule(treePath(uri), uri.toString(), mode))
+}

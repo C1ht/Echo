@@ -1,0 +1,409 @@
+package dev.echo.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.datastore.preferences.core.*
+import androidx.glance.appwidget.updateAll
+import androidx.media3.common.*
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.*
+import dagger.hilt.android.AndroidEntryPoint
+import dev.echo.data.local.*
+import dev.echo.data.repository.*
+import dev.echo.widget.EchoWidget
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.JSONArray
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@AndroidEntryPoint
+class PlaybackService : MediaLibraryService(), Player.Listener {
+    @Inject lateinit var db: LibraryDao
+    @Inject lateinit var repository: LibraryRepository
+    @Inject lateinit var bridge: Playback
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writes =
+        kotlinx.coroutines.channels.Channel<suspend () -> Unit>(
+            kotlinx.coroutines.channels.Channel.UNLIMITED
+        )
+    private val writer =
+        CoroutineScope(Dispatchers.IO).launch {
+            for (write in writes) runCatching { write() }
+                .onFailure { android.util.Log.e("Echo", "Playback save failed", it) }
+        }
+    internal lateinit var player: ExoPlayer
+    private lateinit var session: MediaLibrarySession
+    private var catalog = Catalog()
+    private var prefs: Preferences = emptyPreferences()
+    private var rack = Effects()
+    private val crossfade = Crossfade { buildPlayer(false) }
+    private var deadline = 0L
+    private var lastSave = 0L
+    private var pendingCount = true
+    private var queue = listOf<String>()
+    private var encodedQueue: Pair<List<String>, String>? = null
+    private var message: String? = null
+    private var clicks = 0
+    private var keyJob: Job? = null
+    private var restored = false
+    private val current
+        get() = catalog.index[player.currentMediaItem?.mediaId]
+
+    private val attributes =
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+    private fun buildPlayer(focus: Boolean) =
+        ExoPlayer.Builder(
+                this,
+                DefaultRenderersFactory(this)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                    .setEnableDecoderFallback(true),
+            )
+            .setAudioAttributes(attributes, focus)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        player = buildPlayer(true)
+        player.addListener(this)
+        val builder =
+            MediaLibrarySession.Builder(
+                this,
+                player,
+                object : AutoBrowser(scope, repository, db) {
+                    override fun onMediaButtonEvent(
+                        session: MediaSession,
+                        controllerInfo: MediaSession.ControllerInfo,
+                        intent: Intent,
+                    ): Boolean {
+                        @Suppress("DEPRECATION")
+                        val event =
+                            intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                                ?: return false
+                        if (
+                            event.keyCode !in
+                                listOf(
+                                    KeyEvent.KEYCODE_HEADSETHOOK,
+                                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                                )
+                        )
+                            return false
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            clicks++
+                            keyJob?.cancel()
+                            keyJob =
+                                scope.launch {
+                                    delay(310)
+                                    when (clicks) {
+                                        1 -> toggle()
+                                        2 -> player.seekToNextMediaItem()
+                                        else -> player.seekToPreviousMediaItem()
+                                    }
+                                    clicks = 0
+                                }
+                        }
+                        return true
+                    }
+                },
+            )
+        packageManager.getLaunchIntentForPackage(packageName)?.let {
+            builder.setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    it,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            )
+        }
+        session = builder.build()
+        bridge.service = this
+        scope.launch {
+            bridge.state
+                .map { it.id to it.playing }
+                .distinctUntilChanged()
+                .collect { runCatching { EchoWidget().updateAll(this@PlaybackService) } }
+        }
+        scope.launch {
+            repository.options.collect {
+                prefs = it
+                configure()
+            }
+        }
+        scope.launch {
+            repository.catalog.collect {
+                catalog = it
+                if (!restored && it.tracks.isNotEmpty()) {
+                    restored = true
+                    val saved = db.transport()
+                    if (saved != null && player.mediaItemCount == 0) {
+                        val array = JSONArray(saved.queue)
+                        val ids = List(array.length()) { i -> array.getString(i) }
+                        val items = ids.mapNotNull(it.index::get)
+                        if (items.isNotEmpty()) {
+                            val i =
+                                ids.take(saved.index)
+                                    .count(it.index::containsKey)
+                                    .coerceAtMost(items.lastIndex)
+                            player.setMediaItems(
+                                items.map(Track::item),
+                                i,
+                                if (items[i].id == ids.getOrNull(saved.index)) saved.position else 0,
+                            )
+                            player.prepare()
+                        }
+                    }
+                }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                tick()
+                val remaining = player.duration - player.currentPosition
+                delay(
+                    when {
+                        !player.isPlaying -> 300L
+                        remaining in 1..15000 || deadline > 0 -> 40L
+                        else -> 180L
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        session.takeIf {
+            controllerInfo.isTrusted ||
+                controllerInfo.uid == applicationInfo.uid ||
+                it.isAutoCompanionController(controllerInfo) ||
+                it.isAutomotiveController(controllerInfo)
+        }
+
+    fun start(list: List<Track>, index: Int, shuffle: Boolean) {
+        val i = index.coerceIn(list.indices)
+        val track = list[i]
+        val pos =
+            if (track.podcast) catalog.progress[track.id]?.takeUnless { it.done }?.position ?: 0
+            else 0
+        message = null
+        player.shuffleModeEnabled = shuffle
+        if (track.podcast) player.repeatMode = Player.REPEAT_MODE_OFF
+        player.setMediaItems(list.map(Track::item), i, pos)
+        player.prepare()
+        player.play()
+    }
+
+    fun toggle() {
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
+        else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+        }
+    }
+
+    fun sleep(minutes: Int) {
+        deadline =
+            if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60000L else minutes.toLong()
+        player.pauseAtEndOfMediaItems = minutes < 0
+        crossfade.cancel()
+    }
+
+    private fun configure() {
+        val t = current
+        val speed =
+            if (t?.podcast == true) (prefs[Keys.speed(t.folder)] ?: 20).coerceIn(10, 60) / 20f
+            else 1f
+        player.playbackParameters = PlaybackParameters(speed, 1f)
+        // DefaultAudioSink's processor chain routes this to SilenceSkippingAudioProcessor.
+        player.skipSilenceEnabled = prefs[Keys.silence] == true
+    }
+
+    private fun tick() {
+        val now = SystemClock.elapsedRealtime()
+        val left = player.duration - player.currentPosition
+        val remaining =
+            when {
+                deadline < 0 && player.duration > 0 ->
+                    (left / player.playbackParameters.speed).toLong()
+                deadline > 0 -> deadline - now
+                else -> Long.MAX_VALUE
+            }
+        if (remaining <= 0) {
+            player.pause()
+            sleep(0)
+        }
+        val timer = (remaining / 10000f).coerceIn(0f, 1f)
+        val t = current
+        val normal = rack.apply(player.audioSessionId, prefs, t) * timer
+        val next = player.nextMediaItemIndex
+        val target = if (next >= 0) catalog.index[player.getMediaItemAt(next).mediaId] else null
+        if (
+            t != null &&
+                target != null &&
+                player.isPlaying &&
+                deadline >= 0 &&
+                left in 1..14500 &&
+                (prefs[Keys.fade] ?: 0) > 0
+        ) {
+            val swap = crossfade.tick(player, left, t, target, prefs, normal, timer)
+            if (swap != null) {
+                val old = player
+                old.removeListener(this)
+                player = swap.first
+                session.setPlayer(player)
+                rack.release()
+                old.release()
+                player.setAudioAttributes(attributes, true)
+                player.addListener(this)
+                rack = swap.second
+                pendingCount = true
+                configure()
+                count()
+                store()
+            }
+        } else {
+            crossfade.cancel()
+            if (player.volume != normal) player.volume = normal
+        }
+        if (player.isPlaying && now - lastSave >= 3000) store()
+        val state =
+            Now(
+                queue,
+                player.currentMediaItemIndex,
+                player.currentPosition,
+                player.duration.takeIf { it > 0 } ?: t?.duration ?: 0,
+                player.isPlaying,
+                player.shuffleModeEnabled,
+                player.repeatMode,
+                if (deadline > 0) remaining.coerceAtLeast(0) else deadline,
+                message,
+            )
+        bridge.mutable.value = state
+    }
+
+    private fun progress(id: String?, position: Long, ended: Boolean = false) {
+        val t = catalog.index[id] ?: return
+        if (!t.podcast) return
+        val done =
+            ended ||
+                (t.duration > 0 && position >= t.duration * 95 / 100) ||
+                catalog.progress[id]?.done == true
+        val value = PodcastProgress(t.id, position, done, System.currentTimeMillis())
+        writes.trySend { db.save(value) }
+    }
+
+    private fun store() {
+        lastSave = SystemClock.elapsedRealtime()
+        val ids = queue
+        val index = player.currentMediaItemIndex
+        val pos = player.currentPosition.coerceAtLeast(0)
+        progress(player.currentMediaItem?.mediaId, pos, player.playbackState == Player.STATE_ENDED)
+        writes.trySend {
+            val encoded =
+                encodedQueue?.takeIf { it.first === ids }?.second
+                    ?: JSONArray(ids).toString().also { encodedQueue = ids to it }
+            db.save(Transport(queue = encoded, index = index, position = pos))
+        }
+    }
+
+    private fun count() {
+        if (pendingCount && player.isPlaying) {
+            val id = player.currentMediaItem?.mediaId ?: return
+            pendingCount = false
+            writes.trySend { db.played(id, System.currentTimeMillis()) }
+        }
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+            crossfade.cancel()
+            queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+            store()
+        }
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        pendingCount = true
+        message = null
+        crossfade.cancel()
+        configure()
+        val t = current
+        if (
+            t?.podcast == true &&
+                player.currentPosition == 0L &&
+                reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+        )
+            catalog.progress[t.id]?.takeUnless { it.done }?.let { player.seekTo(it.position) }
+        count()
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        crossfade.cancel()
+        if (
+            oldPosition.mediaItemIndex != newPosition.mediaItemIndex ||
+                oldPosition.mediaItem != newPosition.mediaItem
+        )
+            progress(
+                oldPosition.mediaItem?.mediaId,
+                oldPosition.positionMs,
+                reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+            )
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && !player.isPlaying) store()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady) {
+            if (deadline < 0 && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
+                sleep(0)
+            store()
+        }
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) count()
+        else {
+            crossfade.cancel()
+            store()
+        }
+    }
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+        crossfade.cancel()
+    }
+
+    override fun onRepeatModeChanged(repeatMode: Int) {
+        crossfade.cancel()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        message = error.errorCodeName
+    }
+
+    override fun onDestroy() {
+        if (player.mediaItemCount > 0) store()
+        bridge.service = null
+        bridge.mutable.value = bridge.mutable.value.copy(playing = false, sleep = 0)
+        scope.cancel()
+        writes.close()
+        crossfade.cancel()
+        rack.release()
+        player.removeListener(this)
+        session.release()
+        player.release()
+        super.onDestroy()
+    }
+}
