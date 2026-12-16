@@ -75,7 +75,7 @@ private val pages =
             "Scan, permissions and folder rules",
             Icons.Rounded.Folder,
             Color(0xffb7e493),
-            "files detect storage automatic permission access exclude whitelist rescan",
+            "files detect storage automatic permission access exclude whitelist rescan ytdlnis clean tags",
         ),
     )
 

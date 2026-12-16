@@ -279,6 +279,10 @@ constructor(
                 else h.read(stream)
             }
         }
+        if (ext in listOf("M4A", "M4B"))
+            runCatching { cr.openInputStream(file.uri)?.use { Mp4Tags.read(it).tags["LYRICS"] } }
+                .getOrNull()
+                ?.let { h.tags["LYRICS"] = it }
         try {
             val read = runCatching { m.setDataSource(context, file.uri) }.isSuccess
             require(read || h.codec.isNotEmpty()) { "Unsupported file: $path" }
