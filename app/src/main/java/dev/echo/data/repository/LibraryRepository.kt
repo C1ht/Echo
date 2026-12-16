@@ -45,12 +45,16 @@ constructor(
                 progress,
                 lyrics ->
                 Catalog(
-                    tracks,
-                    lists,
-                    entries,
-                    progress.associateBy { it.id },
-                    lyrics.associateBy { it.id },
-                )
+                        tracks,
+                        lists,
+                        entries,
+                        progress.associateBy { it.id },
+                        lyrics.associateBy { it.id },
+                    )
+                    // Build the id index here, off the main thread. Otherwise the first lookup
+                    // (EchoApp's composition) builds it on every emission, which comes every
+                    // few seconds while a podcast saves its progress.
+                    .also { it.index }
             }
             .flowOn(Dispatchers.Default)
     val rules = dao.rules()
