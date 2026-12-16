@@ -134,6 +134,10 @@ fun Sheets(name: String) {
                         vm.audio.sleep(0)
                         close()
                     }
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Toggle("Shake phone to add 10 minutes", Keys.shake, true)
+                    Label("Playback fades out over the last 20 seconds.")
+                }
                 listOf(5, 15, 30, 45, 60, -1).forEach {
                     Action(
                         if (it < 0) "End of current track" else "$it minutes",

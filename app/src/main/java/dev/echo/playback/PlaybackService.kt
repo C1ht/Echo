@@ -48,6 +48,52 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var section: SectionLoop? = null
     private var fadeStart: Long? = null
     private val wakeTicker = Channel<Unit>(Channel.CONFLATED)
+    private val shake = Shake()
+    private var shaking = false
+    private val sensors by lazy { getSystemService(android.hardware.SensorManager::class.java) }
+    private val shakeListener =
+        object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                if (shake.sample(e.values[0], e.values[1], e.values[2], SystemClock.elapsedRealtime()))
+                    extendSleep()
+            }
+
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+
+    // Listen to the accelerometer only while a sleep timer runs and the option is on.
+    private fun watchShake() {
+        val want = deadline != 0L && prefs[Keys.shake] != false
+        if (want == shaking) return
+        shaking = want
+        val manager = sensors ?: return
+        if (want)
+            manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
+                manager.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            }
+        else manager.unregisterListener(shakeListener)
+    }
+
+    /** Shake while the timer runs: ten more minutes, confirmed with a short buzz. */
+    private fun extendSleep() {
+        val now = SystemClock.elapsedRealtime()
+        deadline =
+            when {
+                deadline > 0 -> maxOf(deadline, now) + 10 * 60_000L
+                deadline < 0 ->
+                    now + ((player.duration - player.currentPosition).coerceAtLeast(0) /
+                        player.playbackParameters.speed).toLong() + 10 * 60_000L
+                else -> return
+            }
+        player.pauseAtEndOfMediaItems = false
+        if (!player.isPlaying && player.playbackState == Player.STATE_READY) player.play()
+        runCatching {
+            @Suppress("DEPRECATION")
+            val vibrator = getSystemService(android.os.Vibrator::class.java)
+            vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60), -1))
+        }
+        wakeTicker.trySend(Unit)
+    }
 
     fun loop(action: LoopAction) {
         if (player.currentMediaItem == null) return
@@ -301,6 +347,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             player.pause()
             sleep(0)
         }
+        watchShake()
         val fade =
             fadeStart?.let { started ->
                 if (!player.isPlaying) return@let 0f
@@ -501,6 +548,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         writes.close()
         crossfade.cancel()
         rack.release()
+        if (shaking) sensors?.unregisterListener(shakeListener)
         player.removeListener(this)
         session.release()
         player.release()
