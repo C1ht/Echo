@@ -15,11 +15,34 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.domain.usecase.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
+
+/** Today's Daily mix with the folder and mood filters from the Daily mix sheet applied. */
+@Composable
+fun rememberDailyMix(date: Long): List<Track> {
+    val db = DB.current
+    val p = Pref.current
+    val rows by VM.current.features.collectAsStateWithLifecycle()
+    val folders = p[Keys.dailyFolders].orEmpty()
+    val chosen = p[Keys.dailyMoods].orEmpty()
+    // Features only matter when moods are chosen; avoid rebuilding as the analyzer fills rows.
+    val features = if (chosen.isEmpty()) emptyList() else rows
+    var mix by remember { mutableStateOf(emptyList<Track>()) }
+    LaunchedEffect(db.tracks, date, p.homeVisible("Daily mix"), folders, chosen, features) {
+        mix =
+            if (p.homeVisible("Daily mix"))
+                withContext(Dispatchers.Default) {
+                    db.tracks.daily(date, folders, chosen, features.current(db.tracks))
+                }
+            else emptyList()
+    }
+    return mix
+}
 
 @Composable
 fun DailyMix(songs: List<Track>) {
@@ -82,8 +105,8 @@ fun DailyMix(songs: List<Track>) {
                         Icon(Icons.Rounded.PlayArrow, null)
                         Text("Play mix")
                     }
-                    Btn(Icons.Rounded.Tune, "Build a mix", Color.White) {
-                        nav.sheet = "Mix builder"
+                    Btn(Icons.Rounded.Tune, "Customize daily mix", Color.White) {
+                        nav.sheet = "Daily mix"
                     }
                 }
             }
@@ -230,6 +253,116 @@ fun MixBuilder() {
                 ) {
                     Text("Save playlist")
                 }
+            }
+        }
+    }
+}
+
+/** Chooses which folders and moods the Daily mix draws from. Empty selections mean everything. */
+@Composable
+fun DailyMixOptions() {
+    val vm = VM.current
+    val nav = Nav.current
+    val db = DB.current
+    val p = Pref.current
+    val rows by vm.features.collectAsStateWithLifecycle()
+    val folders = p[Keys.dailyFolders].orEmpty()
+    val chosen = p[Keys.dailyMoods].orEmpty()
+    var query by remember { mutableStateOf("") }
+    val features = remember(rows, db.tracks) { rows.current(db.tracks) }
+    val progress = remember(features, db.tracks) { analysisProgress(db.tracks, features) }
+    val counts =
+        remember(db.tracks) {
+            db.tracks
+                .filter { !it.podcast && it.available }
+                .groupingBy { it.folder }
+                .eachCount()
+                .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        }
+    val shown = remember(counts, query) { counts.keys.filter { it.contains(query, true) } }
+    val matching =
+        remember(db.tracks, folders, chosen, features) {
+            db.tracks.dailyPool(folders, chosen, features).size
+        }
+    Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).padding(bottom = 14.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Label("Moods")
+            Row(
+                Modifier.padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                moods.forEach { name ->
+                    val active = name in chosen
+                    FilterChip(
+                        active,
+                        { vm.set(Keys.dailyMoods, if (active) chosen - name else chosen + name) },
+                        { Text(name) },
+                    )
+                }
+            }
+            Label(
+                if (progress != null) "Analyzing your library… $progress%"
+                else "Moods come from tempo and loudness, measured on this device.",
+                size = 12,
+            )
+            Label("Folders", Modifier.padding(top = 16.dp, bottom = 8.dp))
+        }
+        OutlinedTextField(
+            query,
+            { query = it },
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            singleLine = true,
+            shape = CardShape,
+            placeholder = { Text("Filter folders") },
+        )
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, false).padding(horizontal = 16.dp)) {
+            if (shown.isEmpty()) item { Empty("No matching folders") }
+            items(shown, key = { it }) { folder ->
+                val active = folder in folders
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            vm.set(
+                                Keys.dailyFolders,
+                                if (active) folders - folder else folders + folder,
+                            )
+                        }
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(active, null)
+                    Names(
+                        folder.trimEnd('/').substringAfterLast('/').ifBlank { folder },
+                        folder + "  ·  " + trackCount(counts[folder] ?: 0),
+                        Modifier.weight(1f).padding(start = 12.dp),
+                    )
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label(
+                    if (folders.isEmpty() && chosen.isEmpty()) "Using your whole library"
+                    else if (matching == 0) "Nothing matches, so the mix uses your whole library"
+                    else trackCount(matching) + " to choose from",
+                    Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = {
+                        vm.set(Keys.dailyFolders, emptySet())
+                        vm.set(Keys.dailyMoods, emptySet())
+                    },
+                    enabled = folders.isNotEmpty() || chosen.isNotEmpty(),
+                ) {
+                    Text("Reset")
+                }
+            }
+            OutlinedButton(
+                onClick = { nav.sheet = "Mix builder" },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null)
+                Text("Build a custom mix", Modifier.padding(start = 8.dp))
             }
         }
     }

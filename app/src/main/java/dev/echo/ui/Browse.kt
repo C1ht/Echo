@@ -86,13 +86,8 @@ fun Home() {
     var sections by remember { mutableStateOf(emptyMap<String, List<Shelf>>()) }
     val p = Pref.current
     val date = java.time.LocalDate.now().toEpochDay()
-    var mix by remember { mutableStateOf(emptyList<Track>()) }
+    val mix = rememberDailyMix(date)
     LaunchedEffect(db, filter) { sections = withContext(Dispatchers.Default) { db.home(filter) } }
-    LaunchedEffect(db.tracks, date, p[Keys.hiddenHome]) {
-        mix =
-            if (p.homeVisible("Daily mix")) withContext(Dispatchers.Default) { db.tracks.mix(date) }
-            else emptyList()
-    }
     val scan by vm.scan.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
@@ -130,6 +125,7 @@ fun Home() {
                 }
             }
         if (mix.isNotEmpty() && filter != "Podcasts") item { DailyMix(mix) }
+        if (filter != "Podcasts") item { SmartMixes() }
         if (
             db.tracks.isNotEmpty() &&
                 sections.values.any { it.isNotEmpty() } &&

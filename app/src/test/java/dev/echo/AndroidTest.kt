@@ -232,7 +232,9 @@ class AndroidTest {
             compose.onAllNodesWithText("Daily mix").fetchSemanticsNodes().isNotEmpty()
         }
         capture(".mix.png")
-        compose.onNodeWithContentDescription("Build a mix").performClick()
+        compose.onNodeWithContentDescription("Customize daily mix").performClick()
+        compose.onNodeWithText("Using your whole library").assertExists()
+        compose.onNodeWithText("Build a custom mix").performClick()
         compose.onNodeWithText("Folk").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText("1 track  ·  1:00").fetchSemanticsNodes().isNotEmpty()
