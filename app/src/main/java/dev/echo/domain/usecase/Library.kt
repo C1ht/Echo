@@ -28,6 +28,12 @@ constructor(
 
     suspend fun scan() = repo.refresh()
 
+    val skips = repo.skips
+
+    suspend fun keep(track: Track) = repo.keep(track.id)
+
+    suspend fun deleted(track: Track) = repo.deleted(track.id)
+
     suspend fun favorite(track: Track) = repo.favorite(track.id)
 
     /** Returns true when the shift was written into the track's .lrc file. */

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -130,6 +131,7 @@ fun Home() {
                 }
             }
         if (mix.isNotEmpty() && filter != "Podcasts") item { DailyMix(mix) }
+        if (filter != "Podcasts") item { SkipRadarCard() }
         if (
             db.tracks.isNotEmpty() &&
                 sections.values.any { it.isNotEmpty() } &&
@@ -456,6 +458,7 @@ fun LibraryScreen() {
     val sort = prefs[Keys.sort] ?: "Recently Added"
     val importer = rememberLauncherForActivityResult(OpenDocument()) { it?.let(vm::load) }
     val category = nav.category
+    if (category == SKIP_RADAR) return SkipRadarScreen { nav.category = "Playlists" }
     val path = nav.folder
     val folder = category == "Folders" && path.isNotBlank()
     fun up() {
@@ -481,6 +484,8 @@ fun LibraryScreen() {
             Btn(Icons.Rounded.FileOpen, "Import M3U or M3U8") { importer.launch(arrayOf("*/*")) }
         if (category == "Playlists")
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
+        if (folder) FolderOptions(path, rows)
+        else Btn(Icons.Rounded.Radar, SKIP_RADAR) { nav.category = SKIP_RADAR }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
     Chips(
