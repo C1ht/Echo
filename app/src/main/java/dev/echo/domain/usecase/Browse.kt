@@ -1,8 +1,15 @@
 package dev.echo.domain.usecase
 
+import androidx.compose.runtime.Immutable
 import dev.echo.data.local.Track
 import dev.echo.data.repository.Catalog
 
+/**
+ * Immutable: every list it is built from is a fresh read-only copy that is never changed. Compose
+ * then compares shelves with equals, so rows and tiles that get an equal, rebuilt shelf skip
+ * recomposition. The catalog re-emits every few seconds while a podcast saves its progress.
+ */
+@Immutable
 data class Shelf(
     val title: String,
     val items: List<Track>,
