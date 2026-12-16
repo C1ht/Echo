@@ -44,13 +44,17 @@
             </intent-filter>
         </activity-alias>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive"/>
-        <receiver android:name=".widget.WidgetReceiver" android:exported="true">
+        <receiver android:name=".widget.WidgetReceiver" android:label="@string/widget_pill_label" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
         </receiver>
-        <receiver android:name=".widget.TurntableReceiver" android:label="Echo Turntable" android:exported="true">
+        <receiver android:name=".widget.TurntableReceiver" android:label="@string/widget_turntable_label" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_turntable"/>
+        </receiver>
+        <receiver android:name=".widget.AlbumCardReceiver" android:label="@string/widget_card_label" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_card"/>
         </receiver>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.cards" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
