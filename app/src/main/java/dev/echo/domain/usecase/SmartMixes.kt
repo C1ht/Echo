@@ -11,13 +11,19 @@ val moods = listOf("Calm", "Steady", "Energetic")
 private fun Track.music() = !podcast && available
 
 /**
+ * The audio file's part of a track stamp. The rest covers the .lrc sidecar and cover art, which
+ * don't change tempo or energy, so editing lyrics must not send a track back for analysis.
+ */
+fun audioStamp(stamp: String) = stamp.substringBefore(':')
+
+/**
  * Features that still describe the file on disk: rows for an older stamp count as missing. Energy
  * is replaced by its rank among analyzed tracks (0 quietest, 1 loudest), so the cut-offs below
  * adapt to how loudly a library is mastered. Undecodable files keep 0.
  */
 fun List<TrackFeatures>.current(tracks: List<Track>): Map<String, TrackFeatures> {
-    val stamps = tracks.associate { it.id to it.stamp }
-    val fresh = filter { stamps[it.trackId] == it.stamp }
+    val stamps = tracks.associate { it.id to audioStamp(it.stamp) }
+    val fresh = filter { stamps[it.trackId] == audioStamp(it.stamp) }
     val levels = fresh.map { it.energy }.filter { it > 0f }.sorted()
     return fresh.associate { f ->
         f.trackId to if (f.energy > 0f) f.copy(energy = rank(levels, f.energy)) else f

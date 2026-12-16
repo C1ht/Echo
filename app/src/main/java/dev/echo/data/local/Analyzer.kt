@@ -1,5 +1,6 @@
 package dev.echo.data.local
 
+import dev.echo.domain.usecase.audioStamp
 import android.content.Context
 import android.media.*
 import android.net.Uri
@@ -111,8 +112,11 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
     fun stop() = scope.coroutineContext.cancelChildren()
 
     private suspend fun pass() {
-        val done = dao.allFeatures().associate { it.trackId to it.stamp }
-        val todo = dao.all().filter { it.available && !it.podcast && done[it.id] != it.stamp }
+        val done = dao.allFeatures().associate { it.trackId to audioStamp(it.stamp) }
+        val todo =
+            dao.all().filter {
+                it.available && !it.podcast && done[it.id] != audioStamp(it.stamp)
+            }
         val batch = mutableListOf<TrackFeatures>()
         try {
             for (t in todo) {

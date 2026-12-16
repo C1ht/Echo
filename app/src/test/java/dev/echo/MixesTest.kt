@@ -39,6 +39,18 @@ class MixesTest {
     }
 
     @Test
+    fun lyricsAndCoverChangesKeepFeatures() {
+        val audio = "1797458978-857327"
+        val before = "$audio:null:null:null:null"
+        val withLyrics = "$audio:1797459283516:null:null:/Music/a.lrc"
+        val tracks = listOf(track("a").copy(stamp = withLyrics))
+        assertEquals(setOf("a"), listOf(features("a", 120f, .5f, before)).current(tracks).keys)
+        val retagged = listOf(track("a").copy(stamp = "1797459999-857400:null:null:null:null"))
+        assertTrue(listOf(features("a", 120f, .5f, before)).current(retagged).isEmpty())
+        assertEquals(audio, audioStamp(withLyrics))
+    }
+
+    @Test
     fun tempoMixesUseBpmAndEnergy() {
         val tracks = (0 until 10).map { track("t$it") }
         val rows =
