@@ -341,7 +341,7 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     SeekBar(t)
                     Controls(t, motion)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Btn(Icons.Rounded.Tune, "Audio") { nav.sheet = "Audio" }
+                        Btn(Icons.Rounded.Tune, "Audio FX") { nav.sheet = "Audio" }
                         Btn(Icons.Rounded.Lyrics, "Lyrics") { nav.lyrics = true }
                         Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
                         Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
@@ -355,23 +355,56 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
     }
 }
 
+private const val UNDO_SEEK_MS = 10_000L
+
 @Composable
 fun SeekBar(t: Track) {
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     var drag by remember(now.id) { mutableStateOf<Float?>(null) }
+    // Where playback was before a long jump on the bar, so an accidental tap can be undone.
+    var crumb by remember(now.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(crumb) {
+        if (crumb != null) {
+            delay(6000)
+            crumb = null
+        }
+    }
     val position = drag?.toLong() ?: now.position
     TimelineSlider(t, now.playing, position, now.duration, { drag = it }) {
-        drag?.let { audio.seek(it.toLong()) }
+        drag?.let {
+            val target = it.toLong()
+            if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS) crumb = now.position
+            audio.seek(target)
+        }
         drag = null
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Label(clock(position))
         val nav = Nav.current
-        now.loop?.let { loop ->
+        val back = crumb
+        if (back != null && drag == null)
+            Text(
+                "Jump back to " + clock(back),
+                Modifier.clip(CircleShape)
+                    .background(Accent)
+                    .clickable {
+                        audio.seek(back)
+                        crumb = null
+                    }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                color = OnAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        else now.loop?.let { loop ->
             Label(
                 "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
-                Modifier.clickable { nav.sheet = "Audio" },
+                Modifier.clickable { nav.sheet = "Speed" },
                 Accent,
             )
         }

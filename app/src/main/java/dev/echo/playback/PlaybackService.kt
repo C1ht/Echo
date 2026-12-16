@@ -20,6 +20,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 
+const val SLEEP_FADE_MS = 20_000L
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService(), Player.Listener {
@@ -295,9 +297,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 if (progress >= 1f) fadeStart = null
                 progress
             } ?: 1f
-        val timer = (remaining / 10000f).coerceIn(0f, 1f) * fade
+        // The sleep timer fades out over its last 20 seconds.
+        val timer = (remaining / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f) * fade
         val t = current
-        val normal = rack.apply(player.audioSessionId, prefs, t) * timer
+        val normal = rack.apply(player, prefs, t) * timer
         val next = player.nextMediaItemIndex
         val target = if (next >= 0) catalog.index[player.getMediaItemAt(next).mediaId] else null
         if (

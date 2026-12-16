@@ -327,8 +327,10 @@ fun EqualizerSheet() {
     val vm = VM.current
     val p = Pref.current
     val levels = p.levels()
+    val mine = p.userPresets()
     val selected = p[Keys.preset] ?: "Flat"
-    Chips(presets.keys.toList() + "Custom", selected) { vm.set(Keys.preset, it) }
+    var naming by remember { mutableStateOf(false) }
+    Chips(presets.keys.toList() + mine.keys.sorted() + "Custom", selected) { vm.set(Keys.preset, it) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         frequencies.forEachIndexed { index, f ->
             var v by remember(levels) { mutableFloatStateOf(levels[index].toFloat()) }
@@ -350,12 +352,58 @@ fun EqualizerSheet() {
                 Label("${v.roundToInt()} dB", Modifier.width(52.dp), Accent)
             }
         }
+        Row {
+            if (selected == "Custom")
+                TextButton(onClick = { naming = true }) { Text("Save as preset") }
+            if (selected in mine)
+                TextButton(
+                    onClick = {
+                        vm.set(Keys.bands, levels.joinToString(","))
+                        vm.set(Keys.userEq, p.withUserPreset(selected, null))
+                        vm.set(Keys.preset, "Custom")
+                    }
+                ) {
+                    Text("Delete “$selected”")
+                }
+        }
         Adjust("Preamp · dB", p[Keys.preamp]?.toInt() ?: 0, -12..12) {
             vm.set(Keys.preamp, it.toFloat())
         }
         Section("ReplayGain")
         Chips(listOf("Off", "Track", "Album"), p[Keys.gain] ?: "Off") { vm.set(Keys.gain, it) }
         Spacer(Modifier.height(24.dp))
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        val clean = name.trim()
+        val taken = clean in presets || clean == "Custom"
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save preset") },
+            text = {
+                OutlinedTextField(
+                    name,
+                    { name = it.take(24) },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    isError = taken,
+                    supportingText = { if (taken) Text("That name is a built-in preset") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = clean.isNotEmpty() && !taken,
+                    onClick = {
+                        vm.set(Keys.userEq, p.withUserPreset(clean, levels))
+                        vm.set(Keys.preset, clean)
+                        naming = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
     }
 }
 

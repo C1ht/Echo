@@ -332,10 +332,12 @@ class AndroidTest {
                 compose.onNodeWithText("Share PNG · 1").assertExists()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
-                compose.onNodeWithContentDescription("Audio").performScrollTo().performClick()
-                compose.onNodeWithText("Pitch · semitones").assertExists()
-                compose.onNodeWithText("Equalizer & ReplayGain").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("Audio FX").performScrollTo().performClick()
                 compose.onNodeWithText("16.0k").performScrollTo().assertExists()
+                compose.onNodeWithText("Effects").performClick()
+                compose.onNodeWithText("Slowed + Reverb").assertExists()
+                compose.onNodeWithText("Speed & pitch").performClick()
+                compose.onNodeWithText("Pitch · semitones").assertExists()
             } else compose.onNodeWithContentDescription("Minimize").performClick()
         }
     }

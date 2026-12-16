@@ -85,10 +85,17 @@ fun Sheets(name: String) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        Title(name, Modifier.padding(start = 20.dp, bottom = 15.dp))
+        Title(
+            when (name) {
+                "Audio", "Speed", "Equalizer" -> "Audio FX"
+                else -> name
+            },
+            Modifier.padding(start = 20.dp, bottom = 15.dp),
+        )
         when (name) {
             "Mix builder" -> MixBuilder()
-            "Equalizer" -> EqualizerSheet()
+            "Equalizer", "Audio" -> AudioFx("Equalizer")
+            "Speed" -> AudioFx("Speed & pitch")
             "Queue" -> Queue(now)
             "Sleep timer" -> {
                 if (now.sleep != 0L)
@@ -102,7 +109,7 @@ fun Sheets(name: String) {
                     }
                 listOf(5, 15, 30, 45, 60, -1).forEach {
                     Action(
-                        if (it < 0) "End of track or episode" else "$it minutes",
+                        if (it < 0) "End of current track" else "$it minutes",
                         Icons.Rounded.Bedtime,
                     ) {
                         vm.audio.sleep(it)
@@ -110,49 +117,6 @@ fun Sheets(name: String) {
                     }
                 }
             }
-            "Speed",
-            "Audio" ->
-                if (t != null) {
-                    val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
-                    val speed = prefs[key] ?: 20
-                    var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-                        Label(if (t.podcast) "Speed · " + t.folder else "Music speed")
-                        Title("${draft.roundToInt()/20f}×")
-                        Slider(
-                            draft,
-                            { draft = it },
-                            valueRange = 10f..60f,
-                            steps = 49,
-                            onValueChangeFinished = { vm.set(key, draft.roundToInt()) },
-                        )
-                        Row {
-                            TextButton(onClick = { vm.set(key, (speed - 1).coerceAtLeast(10)) }) {
-                                Text("−0.05×")
-                            }
-                            TextButton(
-                                onClick = {
-                                    vm.set(key, 20)
-                                    vm.set(Keys.pitch, 0)
-                                }
-                            ) {
-                                Text("Reset")
-                            }
-                            TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) {
-                                Text("+0.05×")
-                            }
-                        }
-                        Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) {
-                            vm.set(Keys.pitch, it)
-                        }
-                        LoopPanel(now)
-                        if (!t.podcast) FadeSettings()
-                        Toggle("Skip silence", Keys.silence)
-                        OutlinedButton(onClick = { nav.sheet = "Equalizer" }) {
-                            Text("Equalizer & ReplayGain")
-                        }
-                    }
-                }
             "Edit album tracks" ->
                 LazyColumn {
                     items(nav.menu?.items.orEmpty()) { item ->

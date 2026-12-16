@@ -78,7 +78,7 @@ class Crossfade(private val factory: () -> ExoPlayer) {
         }
         val (down, up) = mixLevels(1.0 - remaining.toDouble() / length, p[Keys.curve])
         out.volume = level * down
-        next.volume = timer * effects.apply(next.audioSessionId, p, to) * up
+        next.volume = timer * effects.apply(next, p, to) * up
         if (remaining > 90 || !next.isPlaying) return null
         val rack = effects
         effects = Effects()
