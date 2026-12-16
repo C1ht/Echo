@@ -69,7 +69,9 @@ fun Action(label: String, icon: ImageVector, click: () -> Unit) {
 fun Sheets(name: String) {
     val nav = Nav.current
     val vm = VM.current
-    val now by vm.audio.state.collectAsStateWithLifecycle()
+    // Kept as State: each sheet reads only the fields it shows, so position updates do not
+    // recompose the whole sheet.
+    val now = vm.audio.state.collectAsStateWithLifecycle()
     val t = Active.current
     val prefs = Pref.current
     val data = DB.current
@@ -104,9 +106,15 @@ fun Sheets(name: String) {
                 if (t != null) {
                     var chapters by remember(t.id) { mutableStateOf(emptyList<Chapter>()) }
                     LaunchedEffect(t.id) { chapters = vm.chapters(t) }
+                    val current by
+                        remember(chapters) {
+                            derivedStateOf {
+                                chapters.lastOrNull { it.start <= now.value.position }
+                            }
+                        }
                     LazyColumn(Modifier.fillMaxHeight(0.7f)) {
                         items(chapters) { c ->
-                            val playing = chapters.lastOrNull { it.start <= now.position } == c
+                            val playing = current == c
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clickable {
@@ -127,15 +135,20 @@ fun Sheets(name: String) {
                     }
                 }
             "Sleep timer" -> {
-                if (now.sleep != 0L)
-                    Action(
-                        if (now.sleep < 0) "Cancel end of track"
-                        else "Cancel · ${clock(now.sleep)} left",
-                        Icons.Rounded.Close,
-                    ) {
+                // Compared as text, so the sheet recomposes once a second, not on every update.
+                val cancel by now.select {
+                    when {
+                        it.sleep == 0L -> null
+                        it.sleep < 0 -> "Cancel end of track"
+                        else -> "Cancel · ${clock(it.sleep)} left"
+                    }
+                }
+                cancel?.let { label ->
+                    Action(label, Icons.Rounded.Close) {
                         vm.audio.sleep(0)
                         close()
                     }
+                }
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Toggle("Shake phone to add 10 minutes", Keys.shake, true)
                     Label("Playback fades out over the last 20 seconds.")
@@ -305,21 +318,24 @@ fun Sheets(name: String) {
 }
 
 @Composable
-fun Queue(now: Now) {
+fun Queue(now: State<Now>) {
     val data = DB.current
     val vm = VM.current
     val nav = Nav.current
-    val list = rememberLazyListState(now.index.coerceAtLeast(0))
+    val ids by now.select { it.ids }
+    val index by now.select { it.index }
+    val playing by now.select { it.playing }
+    val list = rememberLazyListState(index.coerceAtLeast(0))
     val height = with(LocalDensity.current) { 68.dp.toPx() }
     var dragged by remember { mutableIntStateOf(-1) }
     var offset by remember { mutableFloatStateOf(0f) }
     val localScope = rememberCoroutineScope()
     Action("Save queue as playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
-        nav.save = now.ids.mapNotNull(data.index::get)
+        nav.save = ids.mapNotNull(data.index::get)
         nav.sheet = ""
     }
     LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.74f), state = list) {
-        itemsIndexed(now.ids) { i, id ->
+        itemsIndexed(ids) { i, id ->
             val t = data.index[id]
             var x by remember(id) { mutableFloatStateOf(0f) }
             Row(
@@ -348,19 +364,19 @@ fun Queue(now: Now) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Art(t, Modifier.size(46.dp))
-                if (now.playing && i == now.index) PlayingBars(Modifier.padding(start = 8.dp))
+                if (playing && i == index) PlayingBars(Modifier.padding(start = 8.dp))
                 Names(
                     t?.title ?: id.substringAfterLast('/'),
                     t?.artist.orEmpty(),
                     Modifier.weight(1f).padding(horizontal = 14.dp),
-                    i == now.index,
+                    i == index,
                 )
                 if (t != null) Label(clock(t.duration), size = 12)
                 Icon(
                     Icons.Rounded.DragHandle,
                     "Drag to reorder",
                     Modifier.size(46.dp)
-                        .pointerInput(i, now.ids) {
+                        .pointerInput(i, ids) {
                             detectVerticalDragGestures(
                                 onDragStart = {
                                     dragged = i
@@ -371,7 +387,7 @@ fun Queue(now: Now) {
                                     vm.audio.move(
                                         i,
                                         (i + (offset / height).roundToInt()).coerceIn(
-                                            now.ids.indices
+                                            ids.indices
                                         ),
                                     )
                                     dragged = -1

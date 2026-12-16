@@ -24,7 +24,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.data.repository.LoopAction
 import dev.echo.domain.usecase.row
-import dev.echo.playback.Now
 import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -312,10 +311,13 @@ fun NextCard() {
 }
 
 @Composable
-fun LoopPanel(now: Now) {
+fun LoopPanel() {
     val audio = VM.current.audio
-    val marker = now.loop
-    val ready = marker != null && now.position - marker.start >= 500
+    // Only the loop and whether B can be set are read, so position updates skip this panel.
+    val now = audio.state.collectAsStateWithLifecycle()
+    val loop by now.select { it.loop }
+    val marker = loop
+    val ready by now.select { it.loop.let { m -> m != null && it.position - m.start >= 500 } }
     Section("Repeat a section")
     Text(
         if (marker == null) "Set A at the start, then seek or play to B."

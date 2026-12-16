@@ -25,18 +25,11 @@ import dev.echo.data.local.Track
 fun FeaturedEpisode(t: Track, multiple: Boolean, index: Int) {
     val vm = VM.current
     val current = Active.current?.id == t.id
-    val position =
-        if (current) {
-            val state by vm.audio.state.collectAsStateWithLifecycle()
-            state.position
-        } else DB.current.progress[t.id]?.position ?: 0L
+    val saved = DB.current.progress[t.id]?.position ?: 0L
+    val live = if (current) vm.audio.state.collectAsStateWithLifecycle() else null
+    // Read only by TimeLeft and EpisodeProgress, so position updates skip the rest of the card.
+    val position = { live?.value?.position ?: saved }
     val playing = current && LocalPlaying.current
-    val progress by
-        animateFloatAsState(
-            (position.toFloat() / t.duration.coerceAtLeast(1)).coerceIn(0f, 1f),
-            tween(320),
-            label = "Episode progress",
-        )
     val width = LocalConfiguration.current.screenWidthDp - (if (multiple) 54 else 36)
     val action = {
         if (current) vm.audio.toggle() else vm.play(listOf(t))
@@ -98,29 +91,37 @@ fun FeaturedEpisode(t: Track, multiple: Boolean, index: Int) {
                 if (playing) PlayingBars(color = Color.White)
                 CodecBadge(t, overlay = true)
                 Label(clock(t.duration), Modifier.weight(1f), Color.White.copy(.80f), 12)
-                Label(
-                    clock(t.duration - position) + " left",
-                    Modifier.clip(CircleShape)
-                        .background(Color.White.copy(.15f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    Color.White,
-                    12,
-                )
+                TimeLeft(t, position)
             }
-            Box(
-                Modifier.fillMaxWidth()
-                    .height(9.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(.20f))
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(Mint)
-                )
-            }
+            EpisodeProgress(t, position)
         }
+    }
+}
+
+@Composable
+private fun TimeLeft(t: Track, position: () -> Long) {
+    Label(
+        clock(t.duration - position()) + " left",
+        Modifier.clip(CircleShape)
+            .background(Color.White.copy(.15f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        Color.White,
+        12,
+    )
+}
+
+@Composable
+private fun EpisodeProgress(t: Track, position: () -> Long) {
+    val progress by
+        animateFloatAsState(
+            (position().toFloat() / t.duration.coerceAtLeast(1)).coerceIn(0f, 1f),
+            tween(320),
+            label = "Episode progress",
+        )
+    Box(
+        Modifier.fillMaxWidth().height(9.dp).clip(CircleShape).background(Color.White.copy(.20f))
+    ) {
+        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(Mint))
     }
 }
 
