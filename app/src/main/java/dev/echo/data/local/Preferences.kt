@@ -108,4 +108,9 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }
     }
+
+    /** Applies several changes in one write, so collectors such as the effect rack react once. */
+    suspend fun edit(transform: (MutablePreferences) -> Unit) {
+        store.edit(transform)
+    }
 }

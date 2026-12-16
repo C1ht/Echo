@@ -289,6 +289,7 @@ fun SettingsScreen() {
                         PlayerPreferences()
                     }
                     "Home & library" -> HomeSettings()
+                    "Drive mode & backup" -> DriveAndBackupSettings()
                     "Lyrics" -> LyricPreferences()
                     "Playback" -> {
                         Section("Audio")

@@ -72,6 +72,7 @@ class Routes {
     var settings by mutableStateOf(false)
     var folder by mutableStateOf("")
     var category by mutableStateOf("Playlists")
+    var drive by mutableStateOf(false)
 }
 
 val Nav = staticCompositionLocalOf<Routes> { error("Missing navigation") }
@@ -381,6 +382,7 @@ fun EchoApp(vm: MainViewModel) {
                     ) {
                         if (active != null) LyricsScreen(active)
                     }
+                    if (routes.drive) DriveMode()
                     routes.editor?.let { TagScreen(it) }
                     SnackbarHost(
                         snack,

@@ -77,6 +77,13 @@ private val pages =
             Color(0xffb7e493),
             "files detect storage automatic permission access exclude whitelist rescan ytdlnis clean tags",
         ),
+        Page(
+            "Drive mode & backup",
+            "Gesture player, back up and restore",
+            Icons.Rounded.DirectionsCar,
+            Color(0xff9fd8ff),
+            "car pocket gestures driving big buttons export import restore json playlists history settings transfer",
+        ),
     )
 
 val homeSections =

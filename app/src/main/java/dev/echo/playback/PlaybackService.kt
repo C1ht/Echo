@@ -300,6 +300,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     runCatching {
                         dev.echo.widget.TurntableWidget().updateAll(this@PlaybackService)
                     }
+                    runCatching { dev.echo.widget.AlbumCardWidget().updateAll(this@PlaybackService) }
                 }
         }
         scope.launch {

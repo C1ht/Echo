@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="Overdraw"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#181818" android:gravity="center_horizontal"
+    android:orientation="vertical" android:padding="12dp">
+    <ImageView android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:scaleType="centerCrop"
+        android:contentDescription="@string/widget_preview_cover" android:src="@drawable/echo"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="@string/widget_preview_title"
+        android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/widget_preview_artist" android:textColor="#CCCCCC"
+        android:textSize="12sp"/>
+    <ImageView android:layout_width="52dp" android:layout_height="52dp" android:padding="7dp"
+        android:contentDescription="@string/widget_preview_controls"
+        android:src="@android:drawable/ic_media_play"/>
+</LinearLayout>

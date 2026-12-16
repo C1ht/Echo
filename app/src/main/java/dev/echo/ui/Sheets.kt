@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
@@ -254,6 +255,11 @@ fun Sheets(name: String) {
                             nav.save = s.items
                             close()
                         }
+                        if (s.single && track != null && track.id == t?.id)
+                            Action("Drive mode", Icons.Rounded.DirectionsCar) {
+                                nav.drive = true
+                                close()
+                            }
                         if (s.single && track != null)
                             Action("Edit tags", Icons.Rounded.Edit) {
                                 nav.editor = track
