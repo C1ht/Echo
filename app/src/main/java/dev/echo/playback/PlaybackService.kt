@@ -139,16 +139,18 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     }
                 },
             )
-        packageManager.getLaunchIntentForPackage(packageName)?.let {
-            builder.setSessionActivity(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    it,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
+        // Target the activity itself: the launcher alias can change while playback runs.
+        builder.setSessionActivity(
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, dev.echo.MainActivity::class.java)
+                    .setAction(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        }
+        )
         session = builder.build()
         bridge.service = this
         scope.launch {
