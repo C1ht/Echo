@@ -176,7 +176,12 @@ class MigrationTest {
             Bitmap.createBitmap(150, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
         val image = renderCard(cover, track, "A first verse\nA second line", 0xff38412c.toInt())
         assertEquals(1080, image.width)
-        assertEquals(Color.CYAN, image.getPixel(180, 160))
+        assertEquals(Color.CYAN, image.getPixel(150, image.height - 150))
+        for (theme in dev.echo.ui.CardTheme.entries) {
+            val big = renderCard(cover, track, "A line", 0xff38412c.toInt(), theme, false, 2f)
+            assertEquals(2160, big.width)
+            assertNotEquals(Color.CYAN, big.getPixel(300, big.height - 300))
+        }
         val data = java.io.ByteArrayOutputStream()
         assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, data))
         assertEquals(1080, BitmapFactory.decodeByteArray(data.toByteArray(), 0, data.size()).width)

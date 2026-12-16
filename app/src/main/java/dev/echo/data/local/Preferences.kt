@@ -60,6 +60,8 @@ object Keys {
     val silenceLevel = stringPreferencesKey("silenceLevel")
 
     // --- Lyrics studio keys (add below) ---
+    val cardTheme = stringPreferencesKey("cardTheme")
+    val cardFooter = booleanPreferencesKey("cardFooter")
 
     // --- Tags & cleaner keys (add below) ---
 
