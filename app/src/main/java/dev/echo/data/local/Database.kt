@@ -96,6 +96,24 @@ data class Transport(
     val position: Long,
 )
 
+/** A track skipped by the listener; Skip Radar lists tracks skipped in their first seconds. */
+@Entity(indices = [Index("trackId")])
+data class Skip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val time: Long,
+    val position: Long,
+)
+
+/** Offline tempo and energy estimate for one file version (stamp), filled after scans. */
+@Entity
+data class TrackFeatures(
+    @PrimaryKey val trackId: String,
+    val stamp: String,
+    val bpm: Float,
+    val energy: Float,
+)
+
 /** Decoded amplitude peaks for one file version (uri|stamp), as little-endian floats. */
 @Entity data class WaveformCache(@PrimaryKey val key: String, val peaks: ByteArray)
 
@@ -111,6 +129,8 @@ data class HotCue(
 @Entity(primaryKeys = ["trackId", "month"])
 data class Listening(val trackId: String, val month: String, val millis: Long = 0)
 
+data class SkipCount(val trackId: String, val times: Long, val last: Long)
+
 data class MonthlyPlay(
     val trackId: String,
     val title: String,
@@ -122,6 +142,23 @@ data class MonthlyPlay(
 
 @Dao
 abstract class LibraryDao {
+    @Insert abstract suspend fun addSkip(skip: Skip)
+
+    /** Tracks skipped before [within] ms, with how often, most recent first. */
+    @Query(
+        "SELECT trackId, COUNT(*) AS times, MAX(time) AS last FROM Skip WHERE position < :within GROUP BY trackId ORDER BY last DESC"
+    )
+    abstract fun earlySkips(within: Long): kotlinx.coroutines.flow.Flow<List<SkipCount>>
+
+    @Query("DELETE FROM Skip WHERE trackId=:id") abstract suspend fun clearSkips(id: String)
+
+    @Query("SELECT * FROM TrackFeatures") abstract fun features(): kotlinx.coroutines.flow.Flow<List<TrackFeatures>>
+
+    @Query("SELECT * FROM TrackFeatures") abstract suspend fun allFeatures(): List<TrackFeatures>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun saveFeatures(rows: List<TrackFeatures>)
+
     @Query("SELECT peaks FROM WaveformCache WHERE `key`=:key")
     abstract suspend fun peaks(key: String): ByteArray?
 
@@ -289,9 +326,16 @@ abstract class LibraryDao {
             Transport::class,
             WaveformCache::class,
             HotCue::class,
+            Skip::class,
+            TrackFeatures::class,
         ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations =
+        [
+            AutoMigration(from = 1, to = 2),
+            AutoMigration(from = 2, to = 3),
+            AutoMigration(from = 3, to = 4),
+        ],
 )
 abstract class EchoDb : RoomDatabase() {
     abstract fun library(): LibraryDao

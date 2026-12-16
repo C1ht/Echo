@@ -59,6 +59,16 @@ object Keys {
     val shake = booleanPreferencesKey("shakeExtend")
     val silenceLevel = stringPreferencesKey("silenceLevel")
 
+    // --- Lyrics studio keys (add below) ---
+
+    // --- Tags & cleaner keys (add below) ---
+
+    // --- Library, watched folders & Skip Radar keys (add below) ---
+
+    // --- Smart mixes & stats keys (add below) ---
+
+    // --- Drive mode, widgets & backup keys (add below) ---
+
     val theme = stringPreferencesKey("theme")
     val style = stringPreferencesKey("playerStyle")
     val blur = booleanPreferencesKey("blur")

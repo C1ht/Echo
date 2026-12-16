@@ -128,6 +128,12 @@ class MigrationTest {
                 assertEquals(listOf(1000L, 42000L), dao.cues("a").first().map { it.position })
                 dao.removeCue(id)
                 assertEquals(listOf(1000L), dao.cues("a").first().map { it.position })
+                // Version 4 adds skips and tempo/energy features.
+                dao.addSkip(Skip(trackId = "a", time = 5, position = 3000))
+                dao.addSkip(Skip(trackId = "a", time = 9, position = 60000))
+                assertEquals(1L, dao.earlySkips(10_000).first().single().times)
+                dao.saveFeatures(listOf(TrackFeatures("a", "1", 128f, .7f)))
+                assertEquals(128f, dao.allFeatures().single().bpm)
             }
         } finally {
             db.close()
