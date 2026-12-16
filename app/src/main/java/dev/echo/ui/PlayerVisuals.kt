@@ -229,6 +229,8 @@ private fun TimelineBody(
             (if (Pref.current.themeName() == "Light") Color(0xffbf4400) else Color(0xffff884b))
         else Accent
     val quiet = Ink.copy(.28f)
+    // Reused across frames: the wave redraws at the display rate while playing.
+    val path = remember { Path() }
     Slider(
         position.toFloat(),
         drag,
@@ -270,7 +272,7 @@ private fun TimelineBody(
                             StrokeCap.Round,
                         )
                     if (x > gap) {
-                        val path = Path()
+                        path.rewind()
                         val a = amplitude.value * 4.dp.toPx()
                         val angle = phase?.value ?: 0f
                         val k = (2 * PI / 32.dp.toPx()).toFloat()

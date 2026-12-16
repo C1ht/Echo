@@ -135,6 +135,8 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
     var seekNote by remember(t.id) { mutableIntStateOf(0) }
     var seekPulse by remember(t.id) { mutableIntStateOf(0) }
     val seekAlpha = remember(t.id) { Animatable(0f) }
+    // Read the fade in composition only as shown or hidden; the alpha itself is a layer property.
+    val seekShown by remember(seekAlpha) { derivedStateOf { seekAlpha.value > 0f } }
     LaunchedEffect(seekPulse) {
         if (seekPulse > 0) {
             seekAlpha.snapTo(1f)
@@ -225,7 +227,7 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
                 },
                 tint = Color.White,
             )
-        if (seekNote != 0 && seekAlpha.value > 0f)
+        if (seekNote != 0 && seekShown)
             Text(
                 (if (seekNote < 0) "−" else "+") + "${abs(seekNote)} s",
                 Modifier.align(if (seekNote < 0) Alignment.CenterStart else Alignment.CenterEnd)
