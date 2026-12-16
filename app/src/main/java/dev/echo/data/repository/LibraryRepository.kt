@@ -56,6 +56,17 @@ constructor(
 
     suspend fun refresh() = scanner.scan()
 
+    /** Tracks skipped in their first seconds, most recent first (Skip Radar). */
+    val skips = dao.earlySkips(dev.echo.playback.EARLY_SKIP_MS)
+
+    suspend fun keep(id: String) = dao.clearSkips(id)
+
+    /** Forgets a deleted file's skips and rescans so it leaves the library. */
+    suspend fun deleted(id: String) {
+        dao.clearSkips(id)
+        refresh()
+    }
+
     suspend fun favorite(id: String) = dao.heart(id)
 
     suspend fun shift(id: String, delta: Long) = dao.shift(id, delta)

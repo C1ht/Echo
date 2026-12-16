@@ -96,6 +96,13 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun refresh() = run { library.scan() }
 
+    // Skip Radar
+    val skips = library.skips
+
+    fun keep(track: Track) = run { library.keep(track) }
+
+    fun deleted(track: Track) = run { library.deleted(track) }
+
     fun rule(item: FolderRule, remove: Boolean = false) = run { library.rule(item, remove) }
 
     fun <T> set(key: Preferences.Key<T>, value: T) = run { library.set(key, value) }

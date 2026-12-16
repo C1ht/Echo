@@ -575,6 +575,26 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         reason: Int,
     ) {
         crossfade.cancel()
+        val skipped = oldPosition.mediaItem?.mediaId
+        if (
+            skipped != null &&
+                earlySkip(
+                    reason,
+                    skipped,
+                    newPosition.mediaItem?.mediaId,
+                    oldPosition.positionMs,
+                    catalog.index[skipped]?.podcast != false,
+                    player.playWhenReady,
+                )
+        ) {
+            val skip =
+                Skip(
+                    trackId = skipped,
+                    time = System.currentTimeMillis(),
+                    position = oldPosition.positionMs,
+                )
+            writes.trySend { db.addSkip(skip) }
+        }
         if (
             oldPosition.mediaItemIndex != newPosition.mediaItemIndex ||
                 oldPosition.mediaItem != newPosition.mediaItem
