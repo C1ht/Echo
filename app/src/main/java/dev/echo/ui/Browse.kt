@@ -531,7 +531,11 @@ fun LibraryScreen() {
             if (category == "Playlists") "Tap + to create a playlist."
             else "No items here. Manage your folders in Settings."
         )
-    val singles = remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } }
+    // Read through State, so the row click lambdas stay the same when rows rebuild and rows
+    // whose shelf is unchanged can skip recomposition.
+    val singles by rememberUpdatedState(
+        remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } }
+    )
     fun open(s: Shelf) {
         when {
             s.kind == "Folders" -> nav.folder = s.key
@@ -598,6 +602,8 @@ fun Detail(group: Shelf) {
             else group.items.mapNotNull { db.index[it.id] }
         }
     val shelf = remember(items, group) { group.copy(items = items) }
+    // Read through State, so the row click lambdas stay the same when the catalog re-emits.
+    val queue by rememberUpdatedState(items)
     LazyColumn {
         item(contentType = "Header") {
             Column(
@@ -619,7 +625,7 @@ fun Detail(group: Shelf) {
             }
         }
         itemsIndexed(items, contentType = { _, _ -> "Row" }) { i, t ->
-            ShelfRow(t.row(), i) { vm.play(items, i, explicit = group.kind == "Playlists") }
+            ShelfRow(t.row(), i) { vm.play(queue, i, explicit = group.kind == "Playlists") }
         }
     }
 }
