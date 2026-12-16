@@ -8,6 +8,8 @@ for ext in mp3 flac ogg opus; do
 done
 ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -c:a alac "$ECHO_TEST_AUDIO/apple.m4a"
 ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -c:a pcm_s24le "$ECHO_TEST_AUDIO/pcm.wav"
+ffmpeg -loglevel error -f lavfi -i "color=c=teal:size=320x180" -frames:v 1 -threads 1 "$ECHO_TEST_AUDIO/cover.jpg"
+ffmpeg -loglevel error -i "$ECHO_TEST_AUDIO/apple.m4a" -i "$ECHO_TEST_AUDIO/cover.jpg" -map 0:a -map 1:v -c copy -disposition:v attached_pic "$ECHO_TEST_AUDIO/art.m4a"
 ./gradlew testDebugUnitTest --rerun-tasks
 for ext in mp3 flac ogg opus; do
     for name in test edited; do

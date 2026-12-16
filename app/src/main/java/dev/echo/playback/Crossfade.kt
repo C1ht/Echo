@@ -12,6 +12,13 @@ fun overlap(seconds: Int, gapless: Boolean, from: Track, to: Track): Long {
     return minOf(seconds.coerceIn(0, 12) * 1000L, from.duration / 2, to.duration / 2)
 }
 
+fun mixLevels(fraction: Double, curve: String?): Pair<Float, Float> {
+    val x = fraction.coerceIn(0.0, 1.0)
+    if (curve == "Linear") return (1 - x).toFloat() to x.toFloat()
+    val angle = (if (curve == "DJ") x * x * (3 - 2 * x) else x) * PI / 2
+    return cos(angle).toFloat() to sin(angle).toFloat()
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Crossfade(private val factory: () -> ExoPlayer) {
     private var incoming: ExoPlayer? = null
@@ -34,7 +41,12 @@ class Crossfade(private val factory: () -> ExoPlayer) {
         level: Float,
         timer: Float,
     ): Pair<ExoPlayer, Effects>? {
-        val duration = overlap(p[Keys.fade] ?: 0, p[Keys.gapless] != false, from, to)
+        val speed = out.playbackParameters.speed
+        val duration =
+            minOf(
+                overlap(p[Keys.fade] ?: 0, p[Keys.gapless] != false, from, to),
+                (minOf(from.duration, to.duration) / (2 * speed)).toLong(),
+            )
         if (incoming?.playWhenReady != true) out.volume = level
         if (duration <= 0 || remaining > duration + 2500) {
             cancel()
@@ -55,14 +67,18 @@ class Crossfade(private val factory: () -> ExoPlayer) {
                     player.prepare()
                     incoming = player
                 }
+        if (next.playbackParameters != out.playbackParameters)
+            next.playbackParameters = out.playbackParameters
+        if (next.skipSilenceEnabled != out.skipSilenceEnabled)
+            next.skipSilenceEnabled = out.skipSilenceEnabled
         if (remaining > duration || next.playbackState != Player.STATE_READY) return null
         if (!next.playWhenReady) {
             length = remaining.coerceAtLeast(1)
             next.play()
         }
-        val angle = (1.0 - remaining.toDouble() / length).coerceIn(0.0, 1.0) * PI / 2
-        out.volume = level * cos(angle).toFloat()
-        next.volume = timer * effects.apply(next.audioSessionId, p, to) * sin(angle).toFloat()
+        val (down, up) = mixLevels(1.0 - remaining.toDouble() / length, p[Keys.curve])
+        out.volume = level * down
+        next.volume = timer * effects.apply(next.audioSessionId, p, to) * up
         if (remaining > 90 || !next.isPlaying) return null
         val rack = effects
         effects = Effects()

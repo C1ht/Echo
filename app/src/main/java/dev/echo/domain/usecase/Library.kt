@@ -17,6 +17,7 @@ constructor(
     suspend fun export(uri: android.net.Uri, items: List<Track>, relative: Boolean) =
         files.write(uri, items, relative)
 
+    val recap = repo.recap
     val catalog = repo.catalog
     val rules = repo.rules
     val options = repo.options

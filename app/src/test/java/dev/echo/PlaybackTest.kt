@@ -66,4 +66,72 @@ class PlaybackTest {
         val d = a.copy(id = "d", folder = "/series")
         assertEquals(listOf(a, c), episodeQueue(a, listOf(a, b, c, d, first), setOf("b")))
     }
+
+    @Test
+    fun dailyMixOnlyUsesAvailableMusicAndRotatesArtists() {
+        val tracks =
+            List(12) { i ->
+                first.copy(
+                    id = i.toString(),
+                    artist = "Artist " + (i % 3),
+                    genre = if (i % 2 == 0) "Folk" else "Soul",
+                    plays = i,
+                    favorite = i == 2,
+                )
+            }
+        val library =
+            tracks +
+                first.copy(id = "episode", podcast = true) +
+                first.copy(id = "hidden", available = false) +
+                tracks.first()
+        val mix = library.mix(77L)
+        assertEquals(12, mix.size)
+        assertEquals(3, mix.take(3).map { it.artist }.distinct().size)
+        assertEquals(mix, library.reversed().mix(77L))
+        assertEquals(tracks[2], library.mix(3L, mode = "Favorites").single())
+        assertEquals(tracks[0], library.mix(3L, mode = "Unplayed").single())
+        assertEquals(2, library.mix(4L, genres = setOf("Folk"), artists = setOf("Artist 1")).size)
+        assertEquals(4, library.mix(5L, count = 4).size)
+        assertTrue(library.mix(7L, mode = "Replay").none { it.plays == 0 })
+    }
+
+    @Test
+    fun localRadioPrioritizesGenreAndArtist() {
+        val song = first.copy(genre = "Jazz")
+        val related = first.copy(id = "b", artist = "Guest", genre = "Jazz")
+        val other = first.copy(id = "c", artist = "Someone", genre = "Soul")
+        assertEquals(listOf(song, related, other), listOf(song, other, related).radio(song, 5))
+    }
+
+    @Test
+    fun searchFindsGenresFilenamesAndYears() {
+        val track = first.copy(genre = "Neo soul", path = "/songs/rare-take.mp3")
+        val library = Catalog(tracks = listOf(track))
+        assertEquals("Neo soul", library.search("soul", "Genres").single().title)
+        assertEquals(track.id, library.search("rare-take", "Songs").single().key)
+        assertEquals(track.id, library.search("2026", "Songs").single().key)
+    }
+
+    @Test
+    fun sectionLoopRequiresHalfASecond() {
+        val start = SectionLoop(5000L)
+        assertNull(start.closeAt(4700).end)
+        assertNull(start.closeAt(5499).end)
+        val loop = start.closeAt(5700)
+        assertNull(loop.restartAt(5600))
+        assertEquals(5000L, loop.restartAt(5700))
+        assertEquals(5000L, loop.restartAt(6200))
+    }
+
+    @Test
+    fun legacyBackgroundAndHomePreferences() {
+        val p =
+            androidx.datastore.preferences.core.preferencesOf(
+                Keys.blur to true,
+                Keys.hiddenHome to setOf("Recents"),
+            )
+        assertEquals("Blur", p.backgroundStyle())
+        assertFalse(p.homeVisible("Recents"))
+        assertTrue(p.homeVisible("Heavy Rotation"))
+    }
 }

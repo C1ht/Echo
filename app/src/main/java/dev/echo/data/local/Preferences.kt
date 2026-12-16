@@ -9,7 +9,48 @@ import kotlinx.coroutines.flow.*
 
 private val Context.settings by preferencesDataStore("echo")
 
+fun Preferences.themeName() =
+    this[Keys.theme] ?: if (this[Keys.oled] == true) "AMOLED" else "Artwork"
+
+fun Preferences.playerStyle() = this[Keys.style] ?: "Expressive"
+
+fun Preferences.backgroundStyle() =
+    this[Keys.background]
+        ?: if (this[Keys.blur] == true) "Blur"
+        else if (themeName() == "Artwork") "Flow" else "Gradient"
+
+fun Preferences.motionEnabled() = this[Keys.reduceMotion] != true
+
+fun Preferences.homeVisible(section: String) = this[Keys.hiddenHome]?.contains(section) != true
+
 object Keys {
+    val background = stringPreferencesKey("playerBackground")
+    val coverShape = stringPreferencesKey("coverShape")
+    val mini = stringPreferencesKey("miniStyle")
+    val skipSwipe = booleanPreferencesKey("skipSwipe")
+    val doubleTap = stringPreferencesKey("doubleTap")
+    val hold = stringPreferencesKey("holdCover")
+    val haptic = booleanPreferencesKey("haptic")
+    val reduceMotion = booleanPreferencesKey("reduceMotion")
+    val scrollTitles = booleanPreferencesKey("scrollTitles")
+    val keepAwake = booleanPreferencesKey("keepAwake")
+    val showQuality = booleanPreferencesKey("showQuality")
+    val lyricFont = intPreferencesKey("lyricFont")
+    val lyricAlign = stringPreferencesKey("lyricAlign")
+    val dimLyrics = booleanPreferencesKey("dimLyrics")
+    val hiddenHome = stringSetPreferencesKey("hiddenHome")
+    val startTab = stringPreferencesKey("startTab")
+    val showNext = booleanPreferencesKey("showNext")
+    val dense = booleanPreferencesKey("dense")
+    val fadeIn = intPreferencesKey("fadeInMs")
+    val resumeBack = intPreferencesKey("resumeBack")
+
+    val theme = stringPreferencesKey("theme")
+    val style = stringPreferencesKey("playerStyle")
+    val blur = booleanPreferencesKey("blur")
+    val musicSpeed = intPreferencesKey("musicSpeed")
+    val pitch = intPreferencesKey("semitones")
+    val curve = stringPreferencesKey("fadeCurve")
     val oled = booleanPreferencesKey("oled")
     val accent = stringPreferencesKey("accent")
     val gapless = booleanPreferencesKey("gapless")

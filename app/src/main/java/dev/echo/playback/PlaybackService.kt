@@ -16,6 +16,7 @@ import dev.echo.data.repository.*
 import dev.echo.widget.EchoWidget
 import javax.inject.Inject
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 
@@ -42,6 +43,29 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var rack = Effects()
     private val crossfade = Crossfade { buildPlayer(false) }
     private var deadline = 0L
+    private var section: SectionLoop? = null
+    private var fadeStart: Long? = null
+    private val wakeTicker = Channel<Unit>(Channel.CONFLATED)
+
+    fun loop(action: LoopAction) {
+        if (player.currentMediaItem == null) return
+        val pos = player.currentPosition.coerceAtLeast(0)
+        section =
+            when (action) {
+                LoopAction.START -> SectionLoop(pos)
+                LoopAction.END -> section?.closeAt(pos)
+                LoopAction.CLEAR -> null
+            }
+        crossfade.cancel()
+        val active = section
+        if (action == LoopAction.END && active?.end != null) player.seekTo(active.start)
+        bridge.mutable.value = bridge.mutable.value.copy(loop = section)
+        wakeTicker.trySend(Unit)
+    }
+
+    private fun resumeAt(position: Long) =
+        (position - (prefs[Keys.resumeBack] ?: 0).coerceIn(0, 30) * 1000L).coerceAtLeast(0)
+
     private var lastSave = 0L
     private var pendingCount = true
     private var queue = listOf<String>()
@@ -131,10 +155,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             bridge.state
                 .map { it.id to it.playing }
                 .distinctUntilChanged()
-                .collect { runCatching { EchoWidget().updateAll(this@PlaybackService) } }
+                .collect {
+                    runCatching { EchoWidget().updateAll(this@PlaybackService) }
+                    runCatching {
+                        dev.echo.widget.TurntableWidget().updateAll(this@PlaybackService)
+                    }
+                }
         }
         scope.launch {
             repository.options.collect {
+                if (
+                    prefs[Keys.fade] != it[Keys.fade] ||
+                        prefs[Keys.musicSpeed] != it[Keys.musicSpeed] ||
+                        prefs[Keys.gapless] != it[Keys.gapless]
+                )
+                    crossfade.cancel()
                 prefs = it
                 configure()
             }
@@ -165,17 +200,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 }
             }
         }
-        scope.launch {
+        // Run after Media3 finishes dispatching callbacks, including on an early wake.
+        scope.launch(Dispatchers.Main) {
             while (isActive) {
                 tick()
-                val remaining = player.duration - player.currentPosition
-                delay(
+                val remaining =
+                    ((player.duration - player.currentPosition) / player.playbackParameters.speed)
+                        .toLong()
+                val interval =
                     when {
                         !player.isPlaying -> 300L
+                        section?.end != null || fadeStart != null -> 30L
                         remaining in 1..15000 || deadline > 0 -> 40L
                         else -> 180L
                     }
-                )
+                withTimeoutOrNull(interval) { wakeTicker.receive() }
             }
         }
     }
@@ -192,7 +231,8 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         val i = index.coerceIn(list.indices)
         val track = list[i]
         val pos =
-            if (track.podcast) catalog.progress[track.id]?.takeUnless { it.done }?.position ?: 0
+            if (track.podcast)
+                resumeAt(catalog.progress[track.id]?.takeUnless { it.done }?.position ?: 0)
             else 0
         message = null
         player.shuffleModeEnabled = shuffle
@@ -222,15 +262,17 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         val t = current
         val speed =
             if (t?.podcast == true) (prefs[Keys.speed(t.folder)] ?: 20).coerceIn(10, 60) / 20f
-            else 1f
-        player.playbackParameters = PlaybackParameters(speed, 1f)
+            else (prefs[Keys.musicSpeed] ?: 20).coerceIn(10, 60) / 20f
+        player.playbackParameters = PlaybackParameters(speed, pitchRatio(prefs[Keys.pitch] ?: 0))
         // DefaultAudioSink's processor chain routes this to SilenceSkippingAudioProcessor.
         player.skipSilenceEnabled = prefs[Keys.silence] == true
     }
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
+        if (player.isPlaying) section?.restartAt(player.currentPosition)?.let { player.seekTo(it) }
         val left = player.duration - player.currentPosition
+        val realTimeLeft = (left / player.playbackParameters.speed).toLong()
         val remaining =
             when {
                 deadline < 0 && player.duration > 0 ->
@@ -242,7 +284,16 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             player.pause()
             sleep(0)
         }
-        val timer = (remaining / 10000f).coerceIn(0f, 1f)
+        val fade =
+            fadeStart?.let { started ->
+                if (!player.isPlaying) return@let 0f
+                val progress =
+                    ((now - started) / (prefs[Keys.fadeIn] ?: 0).coerceAtLeast(1).toFloat())
+                        .coerceIn(0f, 1f)
+                if (progress >= 1f) fadeStart = null
+                progress
+            } ?: 1f
+        val timer = (remaining / 10000f).coerceIn(0f, 1f) * fade
         val t = current
         val normal = rack.apply(player.audioSessionId, prefs, t) * timer
         val next = player.nextMediaItemIndex
@@ -252,10 +303,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 target != null &&
                 player.isPlaying &&
                 deadline >= 0 &&
-                left in 1..14500 &&
+                section == null &&
+                realTimeLeft in 1..14500 &&
                 (prefs[Keys.fade] ?: 0) > 0
         ) {
-            val swap = crossfade.tick(player, left, t, target, prefs, normal, timer)
+            val swap = crossfade.tick(player, realTimeLeft, t, target, prefs, normal, timer)
             if (swap != null) {
                 val old = player
                 old.removeListener(this)
@@ -287,6 +339,8 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 player.repeatMode,
                 if (deadline > 0) remaining.coerceAtLeast(0) else deadline,
                 message,
+                section,
+                player.nextMediaItemIndex,
             )
         bridge.mutable.value = state
     }
@@ -302,7 +356,24 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         writes.trySend { db.save(value) }
     }
 
+    private var measured: String? = null
+    private var measuredAt = 0L
+
+    // Count one wall-clock interval, even when two decoders overlap or the user seeks.
+    private fun measure() {
+        val now = SystemClock.elapsedRealtime()
+        val previous = measured
+        val delta = now - measuredAt
+        if (previous != null && delta > 0) {
+            val month = java.time.YearMonth.now().toString()
+            writes.trySend { db.listened(previous, month, delta) }
+        }
+        measuredAt = now
+        measured = if (player.isPlaying) player.currentMediaItem?.mediaId else null
+    }
+
     private fun store() {
+        measure()
         lastSave = SystemClock.elapsedRealtime()
         val ids = queue
         val index = player.currentMediaItemIndex
@@ -317,6 +388,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     private fun count() {
+        measure()
         if (pendingCount && player.isPlaying) {
             val id = player.currentMediaItem?.mediaId ?: return
             pendingCount = false
@@ -333,6 +405,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        section = null
         pendingCount = true
         message = null
         crossfade.cancel()
@@ -343,7 +416,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 player.currentPosition == 0L &&
                 reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
         )
-            catalog.progress[t.id]?.takeUnless { it.done }?.let { player.seekTo(it.position) }
+            catalog.progress[t.id]
+                ?.takeUnless { it.done }
+                ?.let { player.seekTo(resumeAt(it.position)) }
         count()
     }
 
@@ -366,6 +441,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady && (prefs[Keys.fadeIn] ?: 0) > 0) {
+            player.volume = 0f
+            fadeStart = SystemClock.elapsedRealtime()
+        } else fadeStart = null
         if (!playWhenReady) {
             if (deadline < 0 && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
                 sleep(0)
@@ -374,8 +453,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) count()
-        else {
+        if (isPlaying) {
+            if (fadeStart != null) fadeStart = SystemClock.elapsedRealtime()
+            wakeTicker.trySend(Unit)
+            count()
+        } else {
             crossfade.cancel()
             store()
         }

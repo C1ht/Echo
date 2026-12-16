@@ -46,6 +46,7 @@ constructor(@ApplicationContext private val context: Context, private val scanne
     private fun cover(uri: Uri): Cover {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open(uri).use { BitmapFactory.decodeStream(it, null, opts) }
+        opts.inSampleSize = 1
         while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1600) opts.inSampleSize *=
             2
         opts.inJustDecodeBounds = false

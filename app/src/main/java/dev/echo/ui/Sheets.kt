@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,6 +87,7 @@ fun Sheets(name: String) {
     ) {
         Title(name, Modifier.padding(start = 20.dp, bottom = 15.dp))
         when (name) {
+            "Mix builder" -> MixBuilder()
             "Equalizer" -> EqualizerSheet()
             "Queue" -> Queue(now)
             "Sleep timer" -> {
@@ -106,13 +110,14 @@ fun Sheets(name: String) {
                     }
                 }
             }
-            "Speed" ->
+            "Speed",
+            "Audio" ->
                 if (t != null) {
-                    val key = Keys.speed(t.folder)
+                    val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
                     val speed = prefs[key] ?: 20
                     var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
-                    Column(Modifier.padding(20.dp)) {
-                        Label(t.folder)
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Label(if (t.podcast) "Speed · " + t.folder else "Music speed")
                         Title("${draft.roundToInt()/20f}×")
                         Slider(
                             draft,
@@ -125,10 +130,26 @@ fun Sheets(name: String) {
                             TextButton(onClick = { vm.set(key, (speed - 1).coerceAtLeast(10)) }) {
                                 Text("−0.05×")
                             }
-                            TextButton(onClick = { vm.set(key, 20) }) { Text("Reset") }
+                            TextButton(
+                                onClick = {
+                                    vm.set(key, 20)
+                                    vm.set(Keys.pitch, 0)
+                                }
+                            ) {
+                                Text("Reset")
+                            }
                             TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) {
                                 Text("+0.05×")
                             }
+                        }
+                        Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) {
+                            vm.set(Keys.pitch, it)
+                        }
+                        LoopPanel(now)
+                        if (!t.podcast) FadeSettings()
+                        Toggle("Skip silence", Keys.silence)
+                        OutlinedButton(onClick = { nav.sheet = "Equalizer" }) {
+                            Text("Equalizer & ReplayGain")
                         }
                     }
                 }
@@ -144,11 +165,17 @@ fun Sheets(name: String) {
             "Options" ->
                 nav.menu?.let { s ->
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Names(
-                            s.title,
-                            s.description(),
-                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ShelfArt(s, Modifier.size(58.dp))
+                            Names(
+                                s.title,
+                                s.description(),
+                                Modifier.weight(1f).padding(start = 12.dp),
+                            )
+                        }
                         val track = s.cover
                         if (s.single && track != null) {
                             Action(
@@ -173,6 +200,50 @@ fun Sheets(name: String) {
                                         vm.remove(playlist, entry.ordinal)
                                         close()
                                     }
+                            }
+                        }
+                        if (s.single && track != null && !track.podcast) {
+                            Action("Start local radio", Icons.Rounded.Radio) {
+                                close()
+                                vm.run {
+                                    val radio =
+                                        kotlinx.coroutines.withContext(
+                                            kotlinx.coroutines.Dispatchers.Default
+                                        ) {
+                                            data.tracks.radio(track, System.currentTimeMillis())
+                                        }
+                                    vm.play(radio, explicit = true)
+                                }
+                            }
+                            Action("Go to album", Icons.Rounded.Album) {
+                                nav.detail =
+                                    Shelf(
+                                        track.album,
+                                        data.tracks.filter {
+                                            it.albumId == track.albumId && !it.podcast
+                                        },
+                                        "Albums",
+                                        track.albumId,
+                                        track.albumArtist,
+                                    )
+                                nav.lyrics = false
+                                nav.player = false
+                                close()
+                            }
+                            Action("Go to artist", Icons.Rounded.Person) {
+                                nav.detail =
+                                    Shelf(
+                                        track.artist,
+                                        data.tracks.filter {
+                                            !it.podcast &&
+                                                (it.artist == track.artist ||
+                                                    it.albumArtist == track.artist)
+                                        },
+                                        "Artists",
+                                    )
+                                nav.lyrics = false
+                                nav.player = false
+                                close()
                             }
                         }
                         Action("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
@@ -275,12 +346,14 @@ fun Queue(now: Now) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Art(t, Modifier.size(46.dp))
+                if (now.playing && i == now.index) PlayingBars(Modifier.padding(start = 8.dp))
                 Names(
                     t?.title ?: id.substringAfterLast('/'),
                     t?.artist.orEmpty(),
                     Modifier.weight(1f).padding(horizontal = 14.dp),
                     i == now.index,
                 )
+                if (t != null) Label(clock(t.duration), size = 12)
                 Icon(
                     Icons.Rounded.DragHandle,
                     "Drag to reorder",

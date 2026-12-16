@@ -119,87 +119,192 @@ fun SettingsScreen() {
                     }
             }
         }
-    BackHandler { nav.settings = false }
+    var page by remember { mutableStateOf(if (nav.setupLibrary) "Local library" else "") }
+    var query by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    fun back() {
+        if (page.isNotBlank() && !nav.setupLibrary) page = ""
+        else {
+            nav.settings = false
+            nav.setupLibrary = false
+        }
+    }
+    BackHandler { back() }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
-        Top("Settings", { nav.settings = false })
-        Column(
-            Modifier.verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 42.dp)
-        ) {
-            Section("Local library")
-            Text("${DB.current.tracks.size} tracks on this device", color = Dim)
-            AccessButton()
-            if (status.busy) Text("Scanning · ${status.count} files", color = Accent)
-            status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Toggle("Scan automatically", Keys.automatic, true)
-            Toggle("Only include selected folders", Keys.whitelist)
-            Toggle("Detect podcasts by folder or length", Keys.classify, true)
-            Text(
-                "Auto detects podcast and audiobook folders or audio over 20 minutes. A more specific folder rule takes priority.",
-                color = Dim,
-                fontSize = 13.sp,
-            )
-            Button(onClick = { picker.launch(null) }) {
-                Icon(Icons.Rounded.CreateNewFolder, null)
-                Text(" Add folder")
-            }
-            rules.forEach { rule ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(rule.path, Modifier.weight(1f), fontSize = 14.sp)
-                    Btn(Icons.Rounded.Close, "Remove folder rule") { vm.rule(rule, true) }
-                }
-                val options =
-                    mapOf(
-                        "Auto" to Mode.AUTO,
-                        "Music" to Mode.MUSIC,
-                        "Podcasts / Audiobooks" to Mode.PODCAST,
-                        "Exclude" to Mode.EXCLUDE,
-                    )
-                Chips(options.keys.toList(), options.keys.first { options[it] == rule.mode }) {
-                    vm.rule(rule.copy(mode = options.getValue(it)))
-                }
-            }
-            Section("Appearance")
-            Toggle("Pure OLED black", Keys.oled)
-            OutlinedTextField(
-                accent,
-                {
-                    accent = it.filter { c -> c.isDigit() || c.uppercaseChar() in 'A'..'F' }.take(6)
-                },
-                Modifier.fillMaxWidth(),
-                prefix = { Text("#") },
-                singleLine = true,
-                label = { Text("Fixed accent · RRGGBB") },
-            )
-            Row {
-                TextButton(
-                    enabled = accent.matches(Regex("[0-9A-Fa-f]{6}")),
-                    onClick = { vm.set(Keys.accent, accent) },
-                ) {
-                    Text("Use custom color")
-                }
-                TextButton(
-                    onClick = {
-                        accent = ""
-                        vm.set(Keys.accent, "")
+        Top(page.ifBlank { "Settings" }, ::back)
+        val indexScroll = rememberScrollState()
+        AnimatedContent(
+            page,
+            transitionSpec = {
+                val sign = if (targetState.isEmpty()) -1 else 1
+                if (!prefs.motionEnabled()) EnterTransition.None togetherWith ExitTransition.None
+                else
+                    (fadeIn(tween(190)) + slideInHorizontally { sign * it / 6 }) togetherWith
+                        (fadeOut(tween(130)) + slideOutHorizontally { -sign * it / 8 })
+            },
+            label = "Settings page",
+        ) { section ->
+            Column(
+                Modifier.fillMaxSize()
+                    .verticalScroll(if (section == "") indexScroll else rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 42.dp)
+            ) {
+                when (section) {
+                    "" ->
+                        SettingsIndex(query, { query = it }) {
+                            focus.clearFocus()
+                            page = it
+                        }
+                    "Local library" -> {
+
+                        Text("${trackCount(DB.current.tracks.size)} on this device", color = Dim)
+                        AccessButton()
+                        if (status.busy) Text("Scanning · ${status.count} files", color = Accent)
+                        status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        Toggle("Scan automatically", Keys.automatic, true)
+                        Toggle("Only include selected folders", Keys.whitelist)
+                        Toggle("Detect podcasts by folder or length", Keys.classify, true)
+                        Text(
+                            "Auto detects podcast and audiobook folders or audio over 20 minutes. A more specific folder rule takes priority.",
+                            color = Dim,
+                            fontSize = 13.sp,
+                        )
+                        Button(onClick = { picker.launch(null) }) {
+                            Icon(Icons.Rounded.CreateNewFolder, null)
+                            Text(" Add folder")
+                        }
+                        rules.forEach { rule ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(rule.path, Modifier.weight(1f), fontSize = 14.sp)
+                                Btn(Icons.Rounded.Close, "Remove folder rule") {
+                                    vm.rule(rule, true)
+                                }
+                            }
+                            val options =
+                                mapOf(
+                                    "Auto" to Mode.AUTO,
+                                    "Music" to Mode.MUSIC,
+                                    "Podcasts / Audiobooks" to Mode.PODCAST,
+                                    "Exclude" to Mode.EXCLUDE,
+                                )
+                            Chips(
+                                options.keys.toList(),
+                                options.keys.first { options[it] == rule.mode },
+                            ) {
+                                vm.rule(rule.copy(mode = options.getValue(it)))
+                            }
+                        }
                     }
-                ) {
-                    Text("Follow artwork")
+                    "Appearance" -> {
+                        Section("Color mode")
+
+                        Choices(listOf("Artwork", "Light", "Dark", "AMOLED"), prefs.themeName()) {
+                            vm.set(Keys.theme, it)
+                        }
+
+                        Section("Accent")
+                        OutlinedTextField(
+                            accent,
+                            {
+                                accent =
+                                    it.filter { c -> c.isDigit() || c.uppercaseChar() in 'A'..'F' }
+                                        .take(6)
+                            },
+                            Modifier.fillMaxWidth(),
+                            prefix = { Text("#") },
+                            singleLine = true,
+                            label = { Text("Fixed accent · RRGGBB") },
+                        )
+                        Row {
+                            TextButton(
+                                enabled = accent.matches(Regex("[0-9A-Fa-f]{6}")),
+                                onClick = { vm.set(Keys.accent, accent) },
+                            ) {
+                                Text("Use custom color")
+                            }
+                            TextButton(
+                                onClick = {
+                                    vm.set(Keys.theme, "Artwork")
+                                    accent = ""
+                                    vm.set(Keys.accent, "")
+                                }
+                            ) {
+                                Text("Follow artwork")
+                            }
+                        }
+
+                        Section("Motion")
+                        Toggle("Reduce motion", Keys.reduceMotion)
+                        Text(
+                            "Limits animated backgrounds, transitions, scrolling titles and record rotation.",
+                            color = Dim,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    "Player" -> {
+                        Section("Now Playing layout")
+                        Choices(
+                            listOf("Expressive", "Liquid Glass", "SoundCloud", "Classic"),
+                            prefs.playerStyle(),
+                        ) {
+                            vm.set(Keys.style, it)
+                        }
+
+                        Text(
+                            when (prefs.playerStyle()) {
+                                "Expressive" -> "Rounded cover · animated wave"
+                                "Liquid Glass" -> "Always blurred · translucent controls"
+                                "SoundCloud" -> "Audio waveform · drag to seek"
+                                else -> "Classic Material 3 · straight seek bar"
+                            },
+                            Modifier.padding(top = 6.dp, bottom = 16.dp),
+                            fontSize = 14.sp,
+                            color = Dim,
+                        )
+
+                        PlayerPreferences()
+                    }
+                    "Home & library" -> HomeSettings()
+                    "Lyrics" -> LyricPreferences()
+                    "Playback" -> {
+                        Section("Audio")
+                        Toggle("Gapless albums", Keys.gapless, true)
+                        FadeSettings()
+                        Toggle("Skip silence", Keys.silence)
+                        OutlinedButton(onClick = { nav.sheet = "Equalizer" }) {
+                            Text("Equalizer & ReplayGain")
+                        }
+
+                        Section("Playback fade-in")
+                        Choices(
+                            listOf("Off", "250 ms", "500 ms", "1000 ms"),
+                            (prefs[Keys.fadeIn] ?: 0).let { if (it == 0) "Off" else "$it ms" },
+                        ) {
+                            vm.set(Keys.fadeIn, it.substringBefore(" ").toIntOrNull() ?: 0)
+                        }
+                    }
+                    "Podcasts" -> {
+                        Section("Episodes")
+                        Toggle("Hide completed episodes", Keys.hide)
+                        Adjust("Rewind · seconds", prefs[Keys.back] ?: 15, 5..120, 5) {
+                            vm.set(Keys.back, it)
+                        }
+                        Adjust("Forward · seconds", prefs[Keys.forward] ?: 30, 5..120, 5) {
+                            vm.set(Keys.forward, it)
+                        }
+                        Adjust("Resume rewind · seconds", prefs[Keys.resumeBack] ?: 0, 0..30, 5) {
+                            vm.set(Keys.resumeBack, it)
+                        }
+                        Text(
+                            "Rewinds slightly when reopening a saved episode.",
+                            color = Dim,
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
-            }
-            Section("Playback")
-            Toggle("Gapless albums", Keys.gapless, true)
-            Adjust("Crossfade · seconds", prefs[Keys.fade] ?: 0, 0..12) { vm.set(Keys.fade, it) }
-            Toggle("Skip silence", Keys.silence)
-            OutlinedButton(onClick = { nav.sheet = "Equalizer" }) { Text("Equalizer & ReplayGain") }
-            Section("Podcasts")
-            Toggle("Hide completed episodes", Keys.hide)
-            Adjust("Rewind · seconds", prefs[Keys.back] ?: 15, 5..120, 5) { vm.set(Keys.back, it) }
-            Adjust("Forward · seconds", prefs[Keys.forward] ?: 30, 5..120, 5) {
-                vm.set(Keys.forward, it)
             }
         }
     }
@@ -344,6 +449,59 @@ fun TagScreen(t: Track) {
                     singleLine = key != "LYRICS",
                     minLines = if (key == "LYRICS") 5 else 1,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun FadeSettings() {
+    val prefs = Pref.current
+    val vm = VM.current
+    Adjust("Crossfade · seconds", prefs[Keys.fade] ?: 0, 0..12) { vm.set(Keys.fade, it) }
+    if ((prefs[Keys.fade] ?: 0) > 0) {
+        Chips(listOf("Equal power", "DJ", "Linear"), prefs[Keys.curve] ?: "Equal power") {
+            vm.set(Keys.curve, it)
+        }
+        if (prefs[Keys.gapless] != false) Label("Gapless albums skip crossfade")
+    }
+}
+
+@Composable
+fun Choices(options: List<String>, selected: String, set: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { value ->
+                    val source = remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    }
+                    Surface(
+                        interactionSource = source,
+                        selected = value == selected,
+                        onClick = { set(value) },
+                        modifier = Modifier.weight(1f).pressMotion(source, .95f),
+                        shape = CardShape,
+                        color = if (value == selected) Accent else Raised,
+                        contentColor = if (value == selected) OnAccent else Ink,
+                    ) {
+                        Text(
+                            when (value) {
+                                "Artwork" -> "Dynamic artwork"
+                                "AMOLED" -> "AMOLED black"
+                                "Expressive" -> "Material 3 Expressive"
+                                "Liquid Glass" -> "Liquid Glass"
+                                "SoundCloud" -> "Waveform scrubber"
+                                "Classic" -> "Classic"
+                                else -> value
+                            },
+                            Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
             }
         }
     }

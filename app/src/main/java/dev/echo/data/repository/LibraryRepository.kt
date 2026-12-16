@@ -33,6 +33,7 @@ constructor(
     private val scanner: Scanner,
     private val settings: Settings,
 ) {
+    val recap = dao.recap()
     val catalog =
         combine(dao.tracks(), dao.lists(), dao.entries(), dao.progress(), dao.lyrics()) {
                 tracks,

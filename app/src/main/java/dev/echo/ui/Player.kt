@@ -11,6 +11,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -52,20 +55,39 @@ import dev.echo.playback.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-fun Modifier.skipGesture(audio: Listen) =
-    pointerInput(audio) {
-        var distance = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { distance = 0f },
-            onDragEnd = {
-                if (distance > 64.dp.toPx()) audio.previous()
-                if (distance < -64.dp.toPx()) audio.next()
-            },
-        ) { change, dx ->
-            change.consume()
-            distance += dx
+@Composable
+fun Modifier.skipGesture(audio: Listen): Modifier {
+    if (Pref.current[Keys.skipSwipe] == false) return this
+    val feedback = LocalHapticFeedback.current
+    val haptic = Pref.current[Keys.haptic] != false
+    val animated = Pref.current.motionEnabled()
+    val shift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    return graphicsLayer { translationX = shift.value }
+        .pointerInput(audio, haptic, animated) {
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { distance = 0f },
+                onDragEnd = {
+                    scope.launch { shift.animateTo(0f, spring(.72f, 340f)) }
+                    if (haptic && kotlin.math.abs(distance) > 64.dp.toPx())
+                        feedback.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                        )
+                    if (distance > 64.dp.toPx()) audio.previous()
+                    if (distance < -64.dp.toPx()) audio.next()
+                },
+                onDragCancel = { scope.launch { shift.animateTo(0f) } },
+            ) { change, dx ->
+                change.consume()
+                distance += dx
+                if (animated) {
+                    val target = distance.coerceIn(-180.dp.toPx(), 180.dp.toPx()) * .30f
+                    scope.launch { shift.snapTo(target) }
+                }
+            }
         }
-    }
+}
 
 @Composable
 fun Heart(t: Track) {
@@ -73,22 +95,26 @@ fun Heart(t: Track) {
     Btn(
         if (t.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
         "Favorite",
-        if (t.favorite) Accent else Color.White,
+        if (t.favorite) Accent else Ink,
     ) {
         vm.heart(t)
     }
 }
 
 @Composable
-fun Mini(t: Track) {
+fun Mini(t: Track, motion: PlayerMotion) {
     val nav = Nav.current
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     val color = Tint.current
+    val mini = Pref.current[Keys.mini] ?: "Floating"
+    val compact = mini == "Compact"
+    val docked = mini == "Docked"
     Box(
-        Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        Modifier.testTag("mini")
+            .padding(horizontal = if (docked) 0.dp else 9.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(if (docked) 0.dp else if (compact) 32.dp else 22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
             .clickable { nav.player = true }
             .skipGesture(audio)
@@ -103,25 +129,40 @@ fun Mini(t: Track) {
                 }
             }
     ) {
+        if (Pref.current.backgroundStyle() in listOf("Flow", "Blur"))
+            SoftCover(t, Modifier.matchParentSize(), .14f)
         Row(
-            Modifier.padding(start = 9.dp, end = 4.dp, top = 9.dp, bottom = 11.dp),
+            Modifier.padding(
+                start = 9.dp,
+                end = 4.dp,
+                top = if (compact) 2.dp else 9.dp,
+                bottom = if (compact) 4.dp else 11.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Art(t, Modifier.size(46.dp))
+            Art(
+                t,
+                Modifier.size(if (compact) 38.dp else 46.dp).then(motion.art),
+                if (compact) 28 else 13,
+            )
+            if (now.playing) PlayingBars(Modifier.padding(start = 8.dp))
             Names(
                 t.title,
                 now.error ?: t.artist,
-                Modifier.weight(1f).padding(horizontal = 10.dp),
+                Modifier.weight(1f).padding(horizontal = 10.dp).then(motion.metadata),
                 marquee = true,
             )
-            Heart(t)
-            Btn(
-                if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (now.playing) "Pause" else "Play",
-                size = 31,
-            ) {
-                audio.toggle()
+            if (!compact) Box(motion.favorite) { Heart(t) }
+            Box(motion.playback) {
+                Btn(
+                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (now.playing) "Pause" else "Play",
+                    size = 31,
+                ) {
+                    audio.toggle()
+                }
             }
+            if (docked || compact) Btn(Icons.Rounded.SkipNext, "Skip forward") { audio.next() }
         }
         val progress by
             animateFloatAsState(
@@ -136,8 +177,8 @@ fun Mini(t: Track) {
                     .fillMaxWidth()
                     .padding(horizontal = 15.dp)
                     .height(3.dp),
-            color = Color.White,
-            trackColor = Color.White.copy(0.18f),
+            color = Ink,
+            trackColor = Ink.copy(0.18f),
         )
     }
 }
@@ -152,7 +193,23 @@ fun Track.quality() =
         .joinToString("  •  ")
 
 @Composable
-fun FullPlayer(t: Track) {
+fun FullPlayer(t: Track, motion: PlayerMotion) {
+    val style = Pref.current.playerStyle()
+    val scrollText = Pref.current[Keys.scrollTitles] != false && Pref.current.motionEnabled()
+    val glass = style == "Liquid Glass"
+    val radius =
+        when (style) {
+            "Expressive" -> 42
+            "SoundCloud" -> 6
+            else -> 18
+        }
+    val ratio =
+        when (style) {
+            "Expressive" -> .43f
+            "SoundCloud" -> .32f
+            "Liquid Glass" -> .37f
+            else -> .395f
+        }
     val nav = Nav.current
     val audio = VM.current.audio
     val scope = rememberCoroutineScope()
@@ -179,127 +236,151 @@ fun FullPlayer(t: Track) {
                 }
             }
         }
-    Column(
-        Modifier.fillMaxSize()
-            .graphicsLayer { translationY = offset.value }
-            .background(
-                Brush.verticalGradient(listOf(Tint.current, MaterialTheme.colorScheme.background))
-            )
-            .systemBarsPadding()
-    ) {
-        Column(
-            Modifier.fillMaxWidth().then(drag),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.padding(top = 6.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(0.4f))
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Btn(Icons.Rounded.KeyboardArrowDown, "Minimize", size = 32) { dismiss() }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label(
-                        if (t.podcast) "PODCAST" else "NOW PLAYING",
-                        color = Color.White,
-                        size = 11,
+    Box(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
+        Backdrop(t) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                Column(
+                    Modifier.fillMaxWidth().then(drag),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.padding(top = 6.dp)
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Ink.copy(0.4f))
                     )
-                    Text(
-                        t.album,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Btn(Icons.Rounded.KeyboardArrowDown, "Minimize", size = 32) { dismiss() }
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Label(
+                                if (t.podcast) "PODCAST" else "NOW PLAYING",
+                                color = Ink,
+                                size = 11,
+                            )
+                            Text(
+                                t.album,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Btn(Icons.Rounded.MoreVert, "Track options") { nav.options(t.row()) }
+                    }
                 }
-                Btn(Icons.Rounded.MoreVert, "Track options") { nav.options(t.row()) }
-            }
-        }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Art(
-                t,
-                Modifier.padding(vertical = 12.dp)
-                    .size(minOf(width - 48, (height * 0.415f).toInt()).coerceIn(160, 520).dp)
-                    .shadow(15.dp, RoundedCornerShape(18.dp))
-                    .skipGesture(audio)
-                    .then(drag),
-                18,
-            )
-            Label(
-                t.quality(),
-                Modifier.padding(vertical = 6.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(0.28f))
-                    .padding(horizontal = 13.dp, vertical = 5.dp),
-                Color.White,
-                12,
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        t.title,
-                        Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 25.sp,
-                        maxLines = 1,
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PlayerCover(
+                        t,
+                        Modifier.padding(vertical = 12.dp)
+                            .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
+                            .then(motion.art)
+                            .shadow(
+                                15.dp,
+                                when (Pref.current[Keys.coverShape]) {
+                                    "Vinyl" -> CircleShape
+                                    "Square" -> RoundedCornerShape(4.dp)
+                                    else -> RoundedCornerShape(radius.dp)
+                                },
+                            )
+                            .skipGesture(audio)
+                            .then(drag),
+                        radius,
                     )
-                    Label(t.artist, Modifier.basicMarquee(), size = 17)
+                    if (Pref.current[Keys.showQuality] != false)
+                        Label(
+                            t.quality(),
+                            Modifier.padding(vertical = 6.dp)
+                                .clip(CircleShape)
+                                .background(Ink.copy(0.09f))
+                                .padding(horizontal = 13.dp, vertical = 5.dp),
+                            Ink,
+                            12,
+                        )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (glass) Spacer(Modifier.width(48.dp))
+                        Column(
+                            Modifier.weight(1f).then(motion.metadata),
+                            horizontalAlignment =
+                                if (glass) Alignment.CenterHorizontally else Alignment.Start,
+                        ) {
+                            Text(
+                                t.title,
+                                if (scrollText) Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                else Modifier,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 25.sp,
+                                maxLines = 1,
+                            )
+                            Label(
+                                t.artist,
+                                if (scrollText) Modifier.basicMarquee() else Modifier,
+                                size = 17,
+                            )
+                        }
+                        Box(motion.favorite) { Heart(t) }
+                    }
+                    SeekBar(t)
+                    Controls(t, motion)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Btn(Icons.Rounded.Tune, "Audio") { nav.sheet = "Audio" }
+                        Btn(Icons.Rounded.Lyrics, "Lyrics") { nav.lyrics = true }
+                        Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
+                        Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
+                    }
+                    if (Pref.current[Keys.showNext] != false) NextCard()
+                    LyricsCard(t)
+                    Spacer(Modifier.height(36.dp))
                 }
-                Heart(t)
             }
-            SeekBar()
-            Controls(t)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Btn(Icons.Rounded.Tune, "Equalizer") { nav.sheet = "Equalizer" }
-                Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
-                Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
-            }
-            LyricsCard(t)
-            Spacer(Modifier.height(36.dp))
         }
     }
 }
 
 @Composable
-fun SeekBar() {
+fun SeekBar(t: Track) {
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     var drag by remember(now.id) { mutableStateOf<Float?>(null) }
     val position = drag?.toLong() ?: now.position
-    Slider(
-        value = position.toFloat(),
-        onValueChange = { drag = it },
-        valueRange = 0f..now.duration.coerceAtLeast(1).toFloat(),
-        onValueChangeFinished = {
-            drag?.let { audio.seek(it.toLong()) }
-            drag = null
-        },
-        colors =
-            SliderDefaults.colors(
-                activeTrackColor = Color.White,
-                thumbColor = Color.White,
-                inactiveTrackColor = Color.White.copy(0.25f),
-            ),
-    )
+    TimelineSlider(t, now.playing, position, now.duration, { drag = it }) {
+        drag?.let { audio.seek(it.toLong()) }
+        drag = null
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Label(clock(position))
+        val nav = Nav.current
+        now.loop?.let { loop ->
+            Label(
+                "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
+                Modifier.clickable { nav.sheet = "Audio" },
+                Accent,
+            )
+        }
+        if (drag != null && now.loop == null)
+            Label(
+                (if (position >= now.position) "+" else "−") +
+                    clock(kotlin.math.abs(position - now.position)),
+                color = Accent,
+            )
         Label("−" + clock(now.duration - position))
     }
 }
 
 @Composable
-fun Controls(t: Track) {
+fun Controls(t: Track, motion: PlayerMotion) {
     val audio = VM.current.audio
     val nav = Nav.current
     val prefs = Pref.current
@@ -326,21 +407,14 @@ fun Controls(t: Track) {
             Btn(Icons.Rounded.Shuffle, "Shuffle", if (now.shuffle) Accent else Dim) {
                 audio.shuffle()
             }
-            Btn(Icons.Rounded.SkipPrevious, "Previous", size = 40) { audio.previous() }
+            Transport(Icons.Rounded.SkipPrevious, "Previous") { audio.previous() }
         }
-        FilledIconButton(
-            onClick = audio::toggle,
-            modifier = Modifier.size(72.dp),
-            colors =
-                IconButtonDefaults.filledIconButtonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black,
-                ),
-        ) {
-            Icon(
+        Box(motion.playback) {
+            Transport(
                 if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (now.playing) "Pause" else "Play",
-                Modifier.size(44.dp),
+                true,
+                audio::toggle,
             )
         }
         if (t.podcast) {
@@ -349,7 +423,7 @@ fun Controls(t: Track) {
                 nav.sheet = "Sleep timer"
             }
         } else {
-            Btn(Icons.Rounded.SkipNext, "Next", size = 40) { audio.next() }
+            Transport(Icons.Rounded.SkipNext, "Next") { audio.next() }
             Btn(
                 if (now.repeat == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 "Repeat",
@@ -371,7 +445,7 @@ fun Jump(seconds: Int, forward: Boolean, action: () -> Unit) {
             if (forward) Icons.Rounded.Update else Icons.Rounded.Replay,
             "Jump $seconds seconds",
             Modifier.size(38.dp),
-            tint = Color.White.copy(0.36f),
+            tint = Ink.copy(0.36f),
         )
         Text("$seconds", fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
@@ -411,7 +485,7 @@ fun LyricsCard(t: Track) {
         lines.drop(index.coerceAtLeast(0)).take(3).forEachIndexed { i, line ->
             Text(
                 line.text,
-                color = if (i == 0) Color.White else Color.White.copy(0.56f),
+                color = if (i == 0) Ink else Ink.copy(0.56f),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 lineHeight = 30.sp,
@@ -431,16 +505,70 @@ fun LyricsScreen(t: Track) {
     val active = lines.active(time)
     val list = rememberLazyListState()
     val margin = LocalConfiguration.current.screenHeightDp / 4
-    BackHandler { nav.lyrics = false }
-    LaunchedEffect(active, t.id) { if (active >= 0) list.animateScrollToItem(active) }
-    Box(Modifier.fillMaxSize().background(Tint.current)) {
-        Art(t, Modifier.fillMaxSize().blur(44.dp), 0)
-        Column(Modifier.fillMaxSize().background(Color.Black.copy(0.72f)).systemBarsPadding()) {
-            Top("Lyrics", { nav.lyrics = false }) {
-                TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
-                Text("${offset/1000f}s")
-                TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
+    val prefs = Pref.current
+    val font = prefs[Keys.lyricFont] ?: 30
+    val center = prefs[Keys.lyricAlign] == "Center"
+    val view = LocalView.current
+    val awake = prefs[Keys.keepAwake] == true && now.playing
+    DisposableEffect(view, awake) {
+        val original = view.keepScreenOn
+        if (awake) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = original }
+    }
+    var following by remember(t.id) { mutableStateOf(true) }
+    val scrolling by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(scrolling) { if (scrolling) following = false }
+    val context = LocalContext.current
+    val tint = Tint.current
+    var selecting by remember(t.id) { mutableStateOf(false) }
+    val chosen = remember(t.id, lines) { mutableStateListOf<Int>() }
+    BackHandler { if (selecting) selecting = false else nav.lyrics = false }
+    LaunchedEffect(active, t.id, selecting, following) {
+        if (!selecting && following && active >= 0) {
+            if (prefs.motionEnabled()) list.animateScrollToItem(active)
+            else list.scrollToItem(active)
+        }
+    }
+    Backdrop(t) {
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Top(
+                if (selecting) "Select lines" else "Lyrics",
+                { if (selecting) selecting = false else nav.lyrics = false },
+            ) {
+                if (selecting) {
+                    TextButton(
+                        enabled = chosen.isNotEmpty(),
+                        onClick = {
+                            val quote = chosen.sorted().joinToString("\n") { lines[it].text }
+                            vm.run { shareLyrics(context, t, quote, tint.toArgb()) }
+                        },
+                    ) {
+                        Text("Share PNG · " + chosen.size)
+                    }
+                } else if (lines.isNotEmpty())
+                    Btn(Icons.Rounded.Share, "Share lyric card") {
+                        chosen.clear()
+                        if (active >= 0) chosen.add(active)
+                        selecting = true
+                    }
             }
+            if (!selecting && lines.firstOrNull()?.time != null)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
+                    Text("${offset/1000f}s")
+                    TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
+                }
+            if (!following && !selecting && active >= 0)
+                FilledTonalButton(
+                    onClick = { following = true },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("Follow")
+                }
             if (lines.isEmpty()) Empty("No lyrics for this track.")
             LazyColumn(
                 Modifier.weight(1f),
@@ -448,20 +576,26 @@ fun LyricsScreen(t: Track) {
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
             ) {
                 itemsIndexed(lines) { i, line ->
+                    val focus = if (selecting) i in chosen else i == active
+                    val emphasis by
+                        animateFloatAsState(
+                            if (focus) 1f else 0f,
+                            spring(.78f, 230f),
+                            label = "Active lyric",
+                        )
                     val color by
                         animateColorAsState(
-                            if (i == active || line.time == null) Color.White
-                            else Color.White.copy(0.44f),
+                            if (selecting && focus) Accent
+                            else if (focus || (!selecting && line.time == null)) Ink
+                            else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
                             label = "Line",
                         )
                     val text =
-                        if (i == active && line.words.isNotEmpty())
+                        if (!selecting && i == active && line.words.isNotEmpty())
                             buildAnnotatedString {
                                 line.words.forEach {
                                     withStyle(
-                                        SpanStyle(
-                                            color = if (it.time <= time) Accent else Color.White
-                                        )
+                                        SpanStyle(color = if (it.time <= time) Accent else Ink)
                                     ) {
                                         append(it.text)
                                     }
@@ -471,12 +605,33 @@ fun LyricsScreen(t: Track) {
                     Text(
                         text,
                         Modifier.fillMaxWidth()
-                            .clickable(enabled = line.time != null) {
-                                line.time?.let { vm.audio.seek(it + offset) }
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
+                                scaleX = if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
+                                scaleY = scaleX
+                                translationY =
+                                    if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx() else 0f
+                            }
+                            .clip(CardShape)
+                            .background(
+                                if (selecting && focus) Accent.copy(.12f) else Color.Transparent
+                            )
+                            .clickable(enabled = selecting || line.time != null) {
+                                if (selecting) {
+                                    if (!chosen.remove(i)) {
+                                        if (chosen.size < 8) chosen.add(i)
+                                        else vm.messages.tryEmit("Choose up to eight lines")
+                                    }
+                                } else
+                                    line.time?.let {
+                                        following = true
+                                        vm.audio.seek((it + offset).coerceAtLeast(0))
+                                    }
                             }
                             .padding(vertical = 11.dp),
-                        fontSize = 30.sp,
-                        lineHeight = 39.sp,
+                        fontSize = font.sp,
+                        textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                        lineHeight = (font + 9).sp,
                         color = color,
                         fontWeight = FontWeight.Bold,
                     )

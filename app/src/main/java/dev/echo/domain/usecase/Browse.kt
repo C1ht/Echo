@@ -32,7 +32,17 @@ fun List<Track>.albums() =
 
 fun List<Track>.folders() =
     groupBy { it.folder }
-        .map { (path, list) -> Shelf(path.substringAfterLast('/'), list, "Folders", path, path) }
+        .map { (path, list) ->
+            Shelf(
+                path.trimEnd('/').substringAfterLast('/').ifBlank {
+                    list.first().album.ifBlank { "Audio" }
+                },
+                list,
+                "Folders",
+                path,
+                path,
+            )
+        }
 
 fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
     when (kind) {
@@ -45,6 +55,11 @@ fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
                 .map { Shelf(it.key, it.value, kind) }
         "Playlists" -> playlists.map { Shelf(it.name, playlist(it.id), kind, it.id.toString()) }
         "Podcasts" -> source.filter { it.podcast }.map { it.row() }
+        "Genres" ->
+            source
+                .filter { !it.podcast && it.genre.isNotBlank() }
+                .groupBy { it.genre.trim().lowercase() }
+                .map { (key, items) -> Shelf(items.first().genre.trim(), items, "Genres", key) }
         "Folders" -> source.folders()
         else -> source.filterNot { it.podcast }.map { it.row() }
     }
@@ -63,7 +78,16 @@ fun Catalog.search(raw: String, filter: String): List<Shelf> {
     if (q.isEmpty()) return emptyList()
     val result = mutableListOf<Shelf>()
     for (kind in
-        listOf("Songs", "Albums", "Artists", "Podcasts", "Playlists", "Folders", "Lyrics")) {
+        listOf(
+            "Songs",
+            "Albums",
+            "Artists",
+            "Podcasts",
+            "Playlists",
+            "Folders",
+            "Genres",
+            "Lyrics",
+        )) {
         if (filter != "All" && kind != filter) continue
         if (kind == "Lyrics") {
             result +=
@@ -72,7 +96,16 @@ fun Catalog.search(raw: String, filter: String): List<Shelf> {
                     .map { it.row("Lyrics") }
         } else
             result +=
-                groups(kind).filter { it.title.contains(q, true) || it.subtitle.contains(q, true) }
+                groups(kind).filter { shelf ->
+                    shelf.title.contains(q, true) ||
+                        shelf.subtitle.contains(q, true) ||
+                        (shelf.single &&
+                            shelf.cover?.let {
+                                it.path.substringAfterLast('/').contains(q, true) ||
+                                    it.genre.contains(q, true) ||
+                                    (it.year > 0 && it.year.toString() == q)
+                            } == true)
+                }
     }
     return result
 }
