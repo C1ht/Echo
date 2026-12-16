@@ -243,18 +243,19 @@ class Effects {
         }
     }
 
+    // Each setter on its own: an implementation that rejects one parameter keeps the rest.
     private fun tune(e: EnvironmentalReverb, r: ReverbSettings) {
-        val wet = (-6000 + r.mix * 60).toShort() // millibels: 0 % is near silent, 100 % is 0 dB
-        e.roomLevel = wet
-        e.roomHFLevel = (-200 - (100 - r.room) * 10).toShort()
-        e.decayTime = r.decay
-        e.decayHFRatio = 800.toShort()
-        e.reflectionsLevel = (-1200 + r.room * 6).toShort()
-        e.reflectionsDelay = (5 + r.room * 2)
-        e.reverbLevel = (-2400 + r.mix * 30).toShort()
-        e.reverbDelay = (10 + r.room * 3 / 4)
-        e.diffusion = 1000.toShort()
-        e.density = (400 + r.room * 6).toShort()
+        fun set(block: () -> Unit) = runCatching(block)
+        set { e.roomLevel = (-6000 + r.mix * 60).toShort() } // millibels: 0 % near silent, 100 % 0 dB
+        set { e.roomHFLevel = (-200 - (100 - r.room) * 10).toShort() }
+        set { e.decayTime = r.decay }
+        set { e.decayHFRatio = 800.toShort() }
+        set { e.reflectionsLevel = (-1200 + r.room * 6).toShort() }
+        set { e.reflectionsDelay = 5 + r.room * 2 }
+        set { e.reverbLevel = (-2400 + r.mix * 30).toShort() }
+        set { e.reverbDelay = 10 + r.room * 3 / 4 }
+        set { e.diffusion = 1000.toShort() }
+        set { e.density = (400 + r.room * 6).toShort() }
     }
 
     private fun clear() {

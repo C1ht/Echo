@@ -115,7 +115,11 @@ private fun EffectsPanel() {
 private fun SpeedPanel() {
     val vm = VM.current
     val prefs = Pref.current
-    val t = Active.current ?: return
+    val t = Active.current
+    if (t == null) {
+        Text("Play something to change its speed and pitch.", Modifier.padding(20.dp), color = Dim)
+        return
+    }
     val now by vm.audio.state.collectAsStateWithLifecycle()
     val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
     val speed = prefs[key] ?: 20

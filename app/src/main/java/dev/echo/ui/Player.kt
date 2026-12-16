@@ -377,6 +377,7 @@ fun SeekBar(t: Track) {
     LaunchedEffect(t.id, t.stamp) { chapters = vm.chapters(t) }
     // A long press opens the marker menu instead of seeking where the finger landed.
     var held by remember { mutableStateOf<Long?>(null) }
+    var dragged by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Long?>(null) }
     val position = drag?.toLong() ?: now.position
     Box {
@@ -389,7 +390,8 @@ fun SeekBar(t: Track) {
             {
                 drag?.let {
                     // A tap close to a chapter tick lands exactly on the chapter start.
-                    val target = snapToChapter(it.toLong(), chapters, now.duration)
+                    val target =
+                        if (dragged) it.toLong() else snapToChapter(it.toLong(), chapters, now.duration)
                     if (held == null) {
                         if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS)
                             crumb = now.position
@@ -407,6 +409,7 @@ fun SeekBar(t: Track) {
                 held = at
                 menu = at
             },
+            moved = { dragged = it },
         )
         val at = menu
         DropdownMenu(at != null, { menu = null; held = null; drag = null }) {
@@ -538,9 +541,12 @@ fun SeekBar(t: Track) {
         }
 }
 
-/** Taps within 1.5 % of the bar from a chapter start snap to it, so ticks act as targets. */
+/**
+ * A tap (not a drag) within 1.5 % of the bar from a chapter start snaps to it, so ticks act as
+ * targets. The reach is capped at 20 seconds, so long audiobooks stay precise.
+ */
 fun snapToChapter(target: Long, chapters: List<Chapter>, duration: Long): Long {
-    val reach = duration * 15 / 1000
+    val reach = minOf(duration * 15 / 1000, 20_000L)
     return chapters.minByOrNull { kotlin.math.abs(it.start - target) }
         ?.start
         ?.takeIf { kotlin.math.abs(it - target) <= reach } ?: target

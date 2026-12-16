@@ -51,9 +51,12 @@ class ChaptersTest {
     @Test
     fun tapsNearATickSnapToTheChapter() {
         val chapters = listOf(Chapter(0, "a"), Chapter(600_000, "b"))
-        // 1.5 % of a 30-minute episode is 27 seconds.
-        assertEquals(600_000L, dev.echo.ui.snapToChapter(620_000, chapters, 1_800_000))
-        assertEquals(640_000L, dev.echo.ui.snapToChapter(640_000, chapters, 1_800_000))
+        // 1.5 % of a 20-minute episode is 18 seconds.
+        assertEquals(600_000L, dev.echo.ui.snapToChapter(615_000, chapters, 1_200_000))
+        assertEquals(620_000L, dev.echo.ui.snapToChapter(620_000, chapters, 1_200_000))
+        // On a ten-hour book the reach stops at 20 seconds, not 9 minutes.
+        assertEquals(600_000L, dev.echo.ui.snapToChapter(619_000, chapters, 36_000_000))
+        assertEquals(700_000L, dev.echo.ui.snapToChapter(700_000, chapters, 36_000_000))
         assertEquals(5_000L, dev.echo.ui.snapToChapter(5_000, emptyList(), 1_800_000))
     }
 

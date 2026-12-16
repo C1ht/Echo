@@ -123,24 +123,29 @@ fun TimelineSlider(
     finish: () -> Unit,
     markers: List<Marker> = emptyList(),
     hold: ((Long) -> Unit)? = null,
+    moved: (Boolean) -> Unit = {},
 ) {
     val limit = duration.coerceAtLeast(1)
     Box(
         Modifier.fillMaxWidth().pointerInput(hold, limit) {
-            val onHold = hold ?: return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // Runs before the slider sees the event, so the caller knows tap from drag on release.
+                moved(false)
                 val released =
                     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                moved(true)
                                 break
+                            }
                         }
                     }
-                if (released == null) {
+                val onHold = hold
+                if (released == null && onHold != null) {
                     val inset = 2.5.dp.toPx()
                     val fraction =
                         ((down.position.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f)
