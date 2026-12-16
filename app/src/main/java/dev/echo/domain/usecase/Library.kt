@@ -31,6 +31,15 @@ constructor(
 
     suspend fun shift(track: Track, delta: Long) = repo.shift(track.id, delta)
 
+    suspend fun peaks(track: Track) = repo.peaks(track)
+
+    fun cues(track: Track) = repo.cues(track.id)
+
+    suspend fun addCue(track: Track, position: Long, color: Int) =
+        repo.addCue(HotCue(trackId = track.id, position = position, color = color))
+
+    suspend fun removeCue(cue: HotCue) = repo.removeCue(cue.id)
+
     suspend fun save(name: String, items: List<Track>, list: Long? = null) {
         require(name.isNotBlank())
         repo.save(name.trim(), items.map { it.id }, list)

@@ -9,7 +9,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -102,9 +106,81 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A point drawn on the timeline: a hot cue, or a chapter start when [chapter] is set. */
+data class Marker(val position: Long, val color: Color, val chapter: Boolean = false)
+
+/**
+ * The seek bar for every player style. Markers sit on top of it, and a long press reports the
+ * pressed position (the caller cancels the seek the slider would otherwise make on release).
+ */
 @Composable
 fun TimelineSlider(
+    track: Track,
+    playing: Boolean,
+    position: Long,
+    duration: Long,
+    drag: (Float) -> Unit,
+    finish: () -> Unit,
+    markers: List<Marker> = emptyList(),
+    hold: ((Long) -> Unit)? = null,
+) {
+    val limit = duration.coerceAtLeast(1)
+    Box(
+        Modifier.fillMaxWidth().pointerInput(hold, limit) {
+            val onHold = hold ?: return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val released =
+                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                                break
+                        }
+                    }
+                if (released == null) {
+                    val inset = 2.5.dp.toPx()
+                    val fraction =
+                        ((down.position.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f)
+                    onHold((fraction * limit).toLong())
+                }
+            }
+        }
+    ) {
+        TimelineBody(track, playing, position, duration, drag, finish)
+        if (markers.isNotEmpty())
+            Canvas(Modifier.matchParentSize()) {
+                val inset = 2.5.dp.toPx()
+                val width = size.width - 2 * inset
+                markers.forEach { m ->
+                    val x = inset + width * (m.position.toFloat() / limit).coerceIn(0f, 1f)
+                    if (m.chapter) {
+                        drawLine(
+                            m.color,
+                            Offset(x, center.y - 9.dp.toPx()),
+                            Offset(x, center.y + 9.dp.toPx()),
+                            2.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                    } else {
+                        drawCircle(m.color, 4.5.dp.toPx(), Offset(x, 5.dp.toPx()))
+                        drawLine(
+                            m.color,
+                            Offset(x, 5.dp.toPx()),
+                            Offset(x, size.height - 5.dp.toPx()),
+                            1.5.dp.toPx(),
+                        )
+                    }
+                }
+            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimelineBody(
     track: Track,
     playing: Boolean,
     position: Long,
@@ -114,11 +190,12 @@ fun TimelineSlider(
 ) {
     val style = Pref.current.playerStyle()
     val context = LocalContext.current
+    val vm = VM.current
     val waveform = style == "SoundCloud"
     val wave = style == "Expressive" && Pref.current.motionEnabled()
     var peaks by remember(track.uri, track.stamp, waveform) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(track.uri, track.stamp, waveform) {
-        if (waveform) peaks = Waveform.load(context, track)
+        if (waveform) peaks = vm.peaks(track)
     }
     val limit = duration.coerceAtLeast(1).toFloat()
     val progress = (position / limit).coerceIn(0f, 1f)

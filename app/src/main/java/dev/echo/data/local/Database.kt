@@ -96,6 +96,18 @@ data class Transport(
     val position: Long,
 )
 
+/** Decoded amplitude peaks for one file version (uri|stamp), as little-endian floats. */
+@Entity data class WaveformCache(@PrimaryKey val key: String, val peaks: ByteArray)
+
+/** A colored marker a listener dropped on the waveform, to jump straight to a drop or segment. */
+@Entity(indices = [Index("trackId")])
+data class HotCue(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val position: Long,
+    val color: Int,
+)
+
 @Entity(primaryKeys = ["trackId", "month"])
 data class Listening(val trackId: String, val month: String, val millis: Long = 0)
 
@@ -110,6 +122,19 @@ data class MonthlyPlay(
 
 @Dao
 abstract class LibraryDao {
+    @Query("SELECT peaks FROM WaveformCache WHERE `key`=:key")
+    abstract suspend fun peaks(key: String): ByteArray?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun savePeaks(row: WaveformCache)
+
+    @Query("SELECT * FROM HotCue WHERE trackId=:id ORDER BY position")
+    abstract fun cues(id: String): kotlinx.coroutines.flow.Flow<List<HotCue>>
+
+    @Insert abstract suspend fun addCue(cue: HotCue): Long
+
+    @Query("DELETE FROM HotCue WHERE id=:id") abstract suspend fun removeCue(id: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun startMonth(row: Listening)
 
@@ -262,9 +287,11 @@ abstract class LibraryDao {
             FolderRule::class,
             Lyrics::class,
             Transport::class,
+            WaveformCache::class,
+            HotCue::class,
         ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class EchoDb : RoomDatabase() {
     abstract fun library(): LibraryDao

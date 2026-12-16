@@ -60,6 +60,14 @@ constructor(
 
     suspend fun shift(id: String, delta: Long) = dao.shift(id, delta)
 
+    suspend fun peaks(track: Track) = dev.echo.data.local.Waveform.load(context, track, dao)
+
+    fun cues(id: String) = dao.cues(id)
+
+    suspend fun addCue(cue: HotCue) = dao.addCue(cue)
+
+    suspend fun removeCue(id: Long) = dao.removeCue(id)
+
     suspend fun save(name: String, ids: List<String>, list: Long?) = dao.playlist(name, ids, list)
 
     suspend fun delete(id: Long) = dao.deleteList(id)

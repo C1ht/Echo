@@ -65,6 +65,19 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         wakeTicker.trySend(Unit)
     }
 
+    fun loopBetween(start: Long, end: Long?) {
+        if (player.currentMediaItem == null) return
+        val a = start.coerceAtLeast(0)
+        section = end?.let { SectionLoop(minOf(a, it)).closeAt(maxOf(a, it)) } ?: SectionLoop(a)
+        crossfade.cancel()
+        val active = section
+        val pos = player.currentPosition
+        if (active?.end != null && (pos < active.start || pos >= active.end))
+            player.seekTo(active.start)
+        bridge.mutable.value = bridge.mutable.value.copy(loop = section)
+        wakeTicker.trySend(Unit)
+    }
+
     private fun resumeAt(position: Long) =
         (position - (prefs[Keys.resumeBack] ?: 0).coerceIn(0, 30) * 1000L).coerceAtLeast(0)
 

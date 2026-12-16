@@ -119,6 +119,15 @@ class MigrationTest {
                 assertEquals(listOf("2024-02", "2024-01"), months.map { it.month })
                 assertEquals(listOf(20000L, 60000L), months.map { it.millis })
                 assertEquals(2L, months.sumOf { it.plays })
+                // Version 3 adds cached waveform peaks and hot cues.
+                val peaks = floatArrayOf(0f, .5f, 1f)
+                dao.savePeaks(WaveformCache("u|1", encodePeaks(peaks)))
+                assertArrayEquals(peaks, decodePeaks(dao.peaks("u|1")!!), 0f)
+                val id = dao.addCue(HotCue(trackId = "a", position = 42000, color = 7))
+                dao.addCue(HotCue(trackId = "a", position = 1000, color = 8))
+                assertEquals(listOf(1000L, 42000L), dao.cues("a").first().map { it.position })
+                dao.removeCue(id)
+                assertEquals(listOf(1000L), dao.cues("a").first().map { it.position })
             }
         } finally {
             db.close()

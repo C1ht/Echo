@@ -59,6 +59,16 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun load(uri: Uri) = run { messages.emit(library.load(uri, db.value)) }
 
+    suspend fun peaks(track: Track) = library.peaks(track)
+
+    fun cues(track: Track) = library.cues(track)
+
+    fun addCue(track: Track, position: Long, color: Int) = run {
+        library.addCue(track, position, color)
+    }
+
+    fun removeCue(cue: HotCue) = run { library.removeCue(cue) }
+
     fun export(uri: Uri, list: List<Track>, relative: Boolean) = run {
         messages.emit(library.export(uri, list, relative))
     }

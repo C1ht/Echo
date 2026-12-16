@@ -370,14 +370,78 @@ fun SeekBar(t: Track) {
             crumb = null
         }
     }
+    val vm = VM.current
+    val cues by remember(t.id) { vm.cues(t) }.collectAsStateWithLifecycle(emptyList())
+    // A long press opens the marker menu instead of seeking where the finger landed.
+    var held by remember { mutableStateOf<Long?>(null) }
+    var menu by remember { mutableStateOf<Long?>(null) }
     val position = drag?.toLong() ?: now.position
-    TimelineSlider(t, now.playing, position, now.duration, { drag = it }) {
-        drag?.let {
-            val target = it.toLong()
-            if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS) crumb = now.position
-            audio.seek(target)
+    Box {
+        TimelineSlider(
+            t,
+            now.playing,
+            position,
+            now.duration,
+            { drag = it },
+            {
+                drag?.let {
+                    val target = it.toLong()
+                    if (held == null) {
+                        if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS)
+                            crumb = now.position
+                        audio.seek(target)
+                    }
+                }
+                held = null
+                drag = null
+            },
+            markers =
+                cues.map { Marker(it.position, Color(it.color)) } +
+                    listOfNotNull(now.loop?.start, now.loop?.end).map { Marker(it, Ink) },
+            hold = { at ->
+                held = at
+                menu = at
+            },
+        )
+        val at = menu
+        DropdownMenu(at != null, { menu = null; held = null; drag = null }) {
+            if (at != null) {
+                DropdownMenuItem(
+                    { Text("Add hot cue at " + clock(at)) },
+                    {
+                        vm.addCue(t, at, cueColors[cues.size % cueColors.size].toArgb())
+                        menu = null
+                    },
+                    leadingIcon = {
+                        Box(Modifier.size(12.dp).background(cueColors[cues.size % cueColors.size], CircleShape))
+                    },
+                )
+                DropdownMenuItem(
+                    { Text("Loop from here (A)") },
+                    {
+                        audio.loopBetween(at, now.loop?.end?.takeIf { it > at + 500 })
+                        menu = null
+                    },
+                )
+                val start = now.loop?.start
+                if (start != null && kotlin.math.abs(at - start) >= 500)
+                    DropdownMenuItem(
+                        { Text("Loop to here (B)") },
+                        {
+                            audio.loopBetween(start, at)
+                            menu = null
+                        },
+                    )
+                if (now.loop != null)
+                    DropdownMenuItem(
+                        { Text("Clear loop") },
+                        {
+                            audio.loop(dev.echo.data.repository.LoopAction.CLEAR)
+                            menu = null
+                        },
+                    )
+            }
         }
-        drag = null
     }
     Row(
         Modifier.fillMaxWidth(),
@@ -416,7 +480,40 @@ fun SeekBar(t: Track) {
             )
         Label("−" + clock(now.duration - position))
     }
+    if (cues.isNotEmpty())
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            cues.forEachIndexed { i, cue ->
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(Raised)
+                        .combinedClickable(
+                            onClickLabel = "Jump to cue",
+                            onLongClickLabel = "Remove cue",
+                            onLongClick = { vm.removeCue(cue) },
+                        ) {
+                            audio.seek(cue.position)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(9.dp).background(Color(cue.color), CircleShape))
+                    Text(
+                        "${i + 1}  " + clock(cue.position),
+                        Modifier.padding(start = 6.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
 }
+
+/** Hot cue colors, used in order as cues are added. */
+val cueColors =
+    listOf(Color(0xffff5a5f), Color(0xffffb020), Color(0xff3ddc84), Color(0xff4fc3f7), Color(0xffd57bff))
 
 @Composable
 fun Controls(t: Track, motion: PlayerMotion) {

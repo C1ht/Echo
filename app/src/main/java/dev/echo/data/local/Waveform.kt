@@ -55,15 +55,32 @@ internal class Peaks(private val durationUs: Long, count: Int = 192) {
     }
 }
 
+internal fun encodePeaks(peaks: FloatArray): ByteArray =
+    ByteBuffer.allocate(peaks.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+        peaks.forEach(::putFloat)
+    }.array()
+
+internal fun decodePeaks(bytes: ByteArray): FloatArray? {
+    if (bytes.isEmpty() || bytes.size % 4 != 0) return null
+    val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    return FloatArray(bytes.size / 4) { buffer.float }
+}
+
 object Waveform {
     private val cache = LruCache<String, FloatArray>(48)
     private val pool = Dispatchers.IO.limitedParallelism(1)
 
-    suspend fun load(context: Context, track: Track): FloatArray? =
+    suspend fun load(context: Context, track: Track, store: LibraryDao? = null): FloatArray? =
         withContext(pool) {
             val key = track.uri + "|" + track.stamp
             cache.get(key)?.let {
                 return@withContext it
+            }
+            store?.let { dao ->
+                runCatching { dao.peaks(key) }.getOrNull()?.let(::decodePeaks)?.let {
+                    cache.put(key, it)
+                    return@withContext it
+                }
             }
             val source = MediaExtractor()
             try {
@@ -155,7 +172,12 @@ object Waveform {
                         }
                     }
                     check(received)
-                    peaks.normalized().also { cache.put(key, it) }
+                    peaks.normalized().also {
+                        cache.put(key, it)
+                        store?.let { dao ->
+                            runCatching { dao.savePeaks(WaveformCache(key, encodePeaks(it))) }
+                        }
+                    }
                 } finally {
                     codec?.release()
                 }
