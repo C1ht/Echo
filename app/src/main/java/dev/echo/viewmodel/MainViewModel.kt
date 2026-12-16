@@ -102,7 +102,15 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun heart(track: Track) = run { library.favorite(track) }
 
-    fun shift(t: Track, delta: Long) = run { library.shift(t, delta) }
+    fun shift(t: Track, delta: Long) = run {
+        if (!library.shift(t, delta) && t.sidecar != null)
+            messages.emit("Can't write the .lrc file. Offset kept in Echo.")
+    }
+
+    /** Lyrics studio: false when no .lrc file could be written next to the audio. */
+    suspend fun saveLyrics(t: Track, text: String) = library.saveLyrics(t, text)
+
+    suspend fun storeLyrics(t: Track, text: String) = library.storeLyrics(t, text)
 
     fun save(name: String, items: List<Track>, list: Long? = null) = run {
         library.save(name, items, list)

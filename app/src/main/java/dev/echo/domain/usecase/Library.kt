@@ -10,6 +10,7 @@ class Library
 constructor(
     private val repo: LibraryRepository,
     private val files: dev.echo.data.repository.PlaylistFiles,
+    private val lyrics: dev.echo.data.repository.LyricsFiles,
 ) {
     suspend fun load(uri: android.net.Uri, db: dev.echo.data.repository.Catalog) =
         files.read(uri, db)
@@ -29,7 +30,12 @@ constructor(
 
     suspend fun favorite(track: Track) = repo.favorite(track.id)
 
-    suspend fun shift(track: Track, delta: Long) = repo.shift(track.id, delta)
+    /** Returns true when the shift was written into the track's .lrc file. */
+    suspend fun shift(track: Track, delta: Long) = lyrics.shift(track, delta)
+
+    suspend fun saveLyrics(track: Track, text: String) = lyrics.save(track, text)
+
+    suspend fun storeLyrics(track: Track, text: String) = lyrics.store(track, text)
 
     suspend fun peaks(track: Track) = repo.peaks(track)
 

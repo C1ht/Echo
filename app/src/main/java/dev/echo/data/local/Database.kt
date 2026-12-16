@@ -268,6 +268,11 @@ abstract class LibraryDao {
 
     @Upsert protected abstract suspend fun writeLyrics(value: Lyrics)
 
+    /** Lyrics studio: the stored lyrics row, and text written back with its offset reset. */
+    @Query("SELECT * FROM Lyrics WHERE id=:id") abstract suspend fun lyricsOf(id: String): Lyrics?
+
+    @Upsert abstract suspend fun storeLyrics(value: Lyrics)
+
     @Upsert protected abstract suspend fun write(tracks: List<Track>)
 
     @Query("UPDATE Track SET available=0 WHERE id IN (:missing)")
