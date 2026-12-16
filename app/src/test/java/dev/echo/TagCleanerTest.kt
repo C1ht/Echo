@@ -1,5 +1,6 @@
 package dev.echo
 
+import dev.echo.domain.usecase.EditTags
 import dev.echo.domain.usecase.TagCleaner
 import org.junit.Assert.*
 import org.junit.Test
@@ -129,5 +130,16 @@ class TagCleanerTest {
             val once = TagCleaner.clean(title, artist)
             assertEquals(title, once, TagCleaner.clean(once.title, once.artist))
         }
+    }
+
+    @Test
+    fun unknownArtistCountsAsEmpty() {
+        assertEquals(
+            mapOf("TITLE" to "Song", "ARTIST" to "Artist"),
+            EditTags.cleanup("Artist - Song (Official Video)", "Unknown artist"),
+        )
+        assertEquals(mapOf("TITLE" to "Song"), EditTags.cleanup("Song [HD]", "Unknown artist"))
+        assertEquals(mapOf("ARTIST" to "Band"), EditTags.cleanup("Song", "Band - Topic"))
+        assertEquals(emptyMap<String, String>(), EditTags.cleanup("Song (Live)", "Band"))
     }
 }

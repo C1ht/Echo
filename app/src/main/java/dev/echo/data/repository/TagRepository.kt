@@ -27,7 +27,9 @@ constructor(@ApplicationContext private val context: Context, private val scanne
             val uri = Uri.parse(t.uri)
             val embedded =
                 if (t.path.substringAfterLast('.').lowercase() in listOf("m4a", "m4b"))
-                    open(uri).use { Mp4Tags.read(it) }.tags["LYRICS"].orEmpty()
+                    runCatching { open(uri).use { Mp4Tags.read(it) }.tags["LYRICS"] }
+                        .getOrNull()
+                        .orEmpty()
                 else Headers().apply { open(uri).use(::read) }.embedded(t.hz)
             fun Int.field() = if (this == 0) "" else toString()
             editableFields.keys

@@ -32,15 +32,22 @@ class EditTags @Inject constructor(private val repo: TagRepository) {
     }
 
     companion object {
-        /** TITLE and ARTIST changes the cleaner proposes for a library track, or none. */
-        fun cleanup(t: Track): Map<String, String> {
-            val artist = t.artist.takeUnless { it == "Unknown artist" || it == "<unknown>" }
-            val result = TagCleaner.clean(t.title, artist.orEmpty())
+        private fun known(artist: String) =
+            artist.takeUnless { it == "Unknown artist" || it == "<unknown>" }.orEmpty()
+
+        /**
+         * TITLE and ARTIST values the cleaner proposes, only for fields that change. "Unknown
+         * artist", which the library shows for a missing tag, counts as empty.
+         */
+        fun cleanup(title: String, artist: String): Map<String, String> {
+            val result = TagCleaner.clean(title, known(artist))
             return buildMap {
-                if (result.title != t.title) put("TITLE", result.title)
-                if (result.artist.isNotBlank() && result.artist != t.artist)
+                if (result.title != title) put("TITLE", result.title)
+                if (result.artist.isNotBlank() && result.artist != artist)
                     put("ARTIST", result.artist)
             }
         }
+
+        fun cleanup(t: Track) = cleanup(t.title, t.artist)
     }
 }

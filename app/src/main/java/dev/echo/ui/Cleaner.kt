@@ -152,9 +152,12 @@ fun CleanerScreen(close: () -> Unit) {
                 )
                 Text("$done of $total written", color = Dim, fontSize = 13.sp)
             }
-            failures.forEach {
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-            }
+            if (failures.isNotEmpty())
+                Text(
+                    "${failures.size} tracks could not be written. They are listed below.",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                )
             if (list != null && list.isNotEmpty())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
@@ -174,6 +177,14 @@ fun CleanerScreen(close: () -> Unit) {
             list.isEmpty() -> Empty("No tags need cleaning")
             else ->
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                    items(failures) {
+                        Text(
+                            it,
+                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 13.sp,
+                        )
+                    }
                     items(list, key = { it.track.id }) { p ->
                         val id = p.track.id
                         val checked = id in selected.orEmpty()

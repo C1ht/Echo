@@ -239,7 +239,11 @@ object Mp4Tags {
         }
     }
 
-    private class Box(val type: String, val size: Long, val head: Int, val raw: ByteArray)
+    private class Box(val type: String, val size: Long, val head: Int, val raw: ByteArray) {
+        /** Body length, or Long.MAX_VALUE for a box that runs to the end of the file. */
+        val body
+            get() = if (size == Long.MAX_VALUE) Long.MAX_VALUE else size - head
+    }
 
     // Size 0 means the box runs to the end of the file; it is reported as Long.MAX_VALUE.
     private fun DataInputStream.box(): Box? {
@@ -260,11 +264,21 @@ object Mp4Tags {
         return Box(h.ascii(4, 4), size, head, raw)
     }
 
+    // Copy [length] bytes to [out], or skip them when [out] is null. Returns the bytes moved. A
+    // box running to the end of the file is read, since skip() may report bytes past the end.
     private fun InputStream.pass(length: Long, out: OutputStream?): Long {
         val buffer = ByteArray(65536)
         var left = length
         var moved = 0L
         while (left > 0) {
+            if (out == null && length != Long.MAX_VALUE) {
+                val skipped = skip(left)
+                if (skipped > 0) {
+                    left -= skipped
+                    moved += skipped
+                    continue
+                }
+            }
             val n = read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
             if (n < 0) {
                 require(length == Long.MAX_VALUE) { "Truncated MP4 file" }
@@ -312,7 +326,7 @@ object Mp4Tags {
                 position += box.size
             } else {
                 out.write(box.raw)
-                position += box.head + src.pass(box.size - box.head, out)
+                position += box.head + src.pass(box.body, out)
             }
         }
         require(seen) { "MP4 file has no movie box" }
@@ -336,7 +350,7 @@ object Mp4Tags {
                 info = Info(tags, cover, offsets(moov), media)
                 position += box.size
             } else {
-                val length = src.pass(box.size - box.head, null)
+                val length = src.pass(box.body, null)
                 if (box.type == "mdat")
                     media += (position + box.head) until (position + box.head + length)
                 position += box.head + length

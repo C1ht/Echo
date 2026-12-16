@@ -112,6 +112,19 @@ class Mp4TagsTest {
     }
 
     @Test
+    fun emptyIlstAndMediaToEndOfFile() {
+        check(fixture("bare.m4a"), all, cover)
+        // fast.m4a ends with mdat. Size 0 means "to the end of the file".
+        val source = fixture("fast.m4a")
+        val mdat = find(source, "mdat")
+        assertEquals(source.size, mdat.end)
+        val open = source.copyOf().also { ByteBuffer.wrap(it, mdat.start, 4).putInt(0) }
+        check(open, all, cover)
+        val edited = rewrite(open, all, cover)
+        assertEquals(0, ByteBuffer.wrap(edited, find(edited, "mdat").start, 4).int)
+    }
+
+    @Test
     fun blankFieldsRemoveAtoms() {
         val source = fixture("fast.m4a")
         check(source, mapOf("TITLE" to "", "TRACKNUMBER" to "", "GENRE" to " "))

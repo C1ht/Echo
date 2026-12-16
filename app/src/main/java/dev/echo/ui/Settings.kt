@@ -532,18 +532,13 @@ fun TagScreen(t: Track) {
                     TextButton(
                         enabled = original != null && !busy,
                         onClick = {
-                            val cleaned =
-                                dev.echo.domain.usecase.TagCleaner.clean(
+                            val changes =
+                                EditTags.cleanup(
                                     values["TITLE"].orEmpty(),
                                     values["ARTIST"].orEmpty(),
                                 )
-                            val next =
-                                values +
-                                    ("TITLE" to cleaned.title) +
-                                    ("ARTIST" to
-                                        cleaned.artist.ifBlank { values["ARTIST"].orEmpty() })
-                            if (next == values) vm.messages.tryEmit("Nothing to clean up")
-                            values = next
+                            if (changes.isEmpty()) vm.messages.tryEmit("Nothing to clean up")
+                            values = values + changes
                         },
                     ) {
                         Text("Clean up")
