@@ -308,7 +308,64 @@ abstract class LibraryDao {
         albums()
         artists()
     }
+
+    // --- Backup and restore (data/repository/Backup.kt) ---
+
+    /** Runs [block] in one database transaction. */
+    @Transaction open suspend fun atomically(block: suspend () -> Unit) = block()
+
+    @Query("SELECT id, path, favorite, plays, lastPlayed FROM Track")
+    abstract suspend fun backupTracks(): List<TrackState>
+
+    @Query("SELECT id FROM Track WHERE path=:path LIMIT 1")
+    abstract suspend fun idForPath(path: String): String?
+
+    @Query("UPDATE Track SET favorite=:favorite, plays=:plays, lastPlayed=:lastPlayed WHERE id=:id")
+    abstract suspend fun restoreState(id: String, favorite: Boolean, plays: Int, lastPlayed: Long)
+
+    @Query("SELECT * FROM Playlist") abstract suspend fun allPlaylists(): List<Playlist>
+
+    @Query("SELECT * FROM Entry ORDER BY playlistId, ordinal")
+    abstract suspend fun allEntries(): List<Entry>
+
+    @Insert abstract suspend fun restorePlaylist(list: Playlist): Long
+
+    @Insert abstract suspend fun restoreEntries(rows: List<Entry>)
+
+    @Query("SELECT * FROM PlayHistory ORDER BY time")
+    abstract suspend fun allHistory(): List<PlayHistory>
+
+    @Insert abstract suspend fun restoreHistory(rows: List<PlayHistory>)
+
+    @Query("SELECT * FROM Listening") abstract suspend fun allListening(): List<Listening>
+
+    @Upsert abstract suspend fun restoreListening(rows: List<Listening>)
+
+    @Query("SELECT * FROM PodcastProgress")
+    abstract suspend fun allProgress(): List<PodcastProgress>
+
+    @Upsert abstract suspend fun restoreProgress(rows: List<PodcastProgress>)
+
+    @Query("SELECT * FROM HotCue ORDER BY trackId, position")
+    abstract suspend fun allCues(): List<HotCue>
+
+    @Insert abstract suspend fun restoreCues(rows: List<HotCue>)
+
+    @Query("SELECT id, offset FROM Lyrics") abstract suspend fun lyricOffsets(): List<LyricOffset>
+
+    @Query("UPDATE Lyrics SET offset=:offset WHERE id=:id")
+    abstract suspend fun restoreOffset(id: String, offset: Long): Int
 }
+
+data class TrackState(
+    val id: String,
+    val path: String,
+    val favorite: Boolean,
+    val plays: Int,
+    val lastPlayed: Long,
+)
+
+data class LyricOffset(val id: String, val offset: Long)
 
 @Database(
     entities =

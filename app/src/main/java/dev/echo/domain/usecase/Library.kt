@@ -10,7 +10,12 @@ class Library
 constructor(
     private val repo: LibraryRepository,
     private val files: dev.echo.data.repository.PlaylistFiles,
+    private val backup: dev.echo.data.repository.Backup,
 ) {
+    suspend fun backUp(uri: android.net.Uri) = backup.write(uri)
+
+    suspend fun restore(uri: android.net.Uri) = backup.read(uri)
+
     suspend fun load(uri: android.net.Uri, db: dev.echo.data.repository.Catalog) =
         files.read(uri, db)
 

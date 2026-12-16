@@ -75,6 +75,10 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
         messages.emit(library.export(uri, list, relative))
     }
 
+    fun backUp(uri: Uri) = run { messages.emit(library.backUp(uri)) }
+
+    fun restore(uri: Uri) = run { messages.emit(library.restore(uri)) }
+
     fun voiceSearch(query: String) = run {
         val catalog = library.catalog.first()
         val matches =
