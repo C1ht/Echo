@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,6 +87,7 @@ fun Sheets(name: String) {
     ) {
         Title(name, Modifier.padding(start = 20.dp, bottom = 15.dp))
         when (name) {
+            "Mix builder" -> MixBuilder()
             "Equalizer" -> EqualizerSheet()
             "Queue" -> Queue(now)
             "Sleep timer" -> {
@@ -141,6 +145,7 @@ fun Sheets(name: String) {
                         Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) {
                             vm.set(Keys.pitch, it)
                         }
+                        LoopPanel(now)
                         if (!t.podcast) FadeSettings()
                         Toggle("Skip silence", Keys.silence)
                         OutlinedButton(onClick = { nav.sheet = "Equalizer" }) {
@@ -195,6 +200,50 @@ fun Sheets(name: String) {
                                         vm.remove(playlist, entry.ordinal)
                                         close()
                                     }
+                            }
+                        }
+                        if (s.single && track != null && !track.podcast) {
+                            Action("Start local radio", Icons.Rounded.Radio) {
+                                close()
+                                vm.run {
+                                    val radio =
+                                        kotlinx.coroutines.withContext(
+                                            kotlinx.coroutines.Dispatchers.Default
+                                        ) {
+                                            data.tracks.radio(track, System.currentTimeMillis())
+                                        }
+                                    vm.play(radio, explicit = true)
+                                }
+                            }
+                            Action("Go to album", Icons.Rounded.Album) {
+                                nav.detail =
+                                    Shelf(
+                                        track.album,
+                                        data.tracks.filter {
+                                            it.albumId == track.albumId && !it.podcast
+                                        },
+                                        "Albums",
+                                        track.albumId,
+                                        track.albumArtist,
+                                    )
+                                nav.lyrics = false
+                                nav.player = false
+                                close()
+                            }
+                            Action("Go to artist", Icons.Rounded.Person) {
+                                nav.detail =
+                                    Shelf(
+                                        track.artist,
+                                        data.tracks.filter {
+                                            !it.podcast &&
+                                                (it.artist == track.artist ||
+                                                    it.albumArtist == track.artist)
+                                        },
+                                        "Artists",
+                                    )
+                                nav.lyrics = false
+                                nav.player = false
+                                close()
                             }
                         }
                         Action("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {

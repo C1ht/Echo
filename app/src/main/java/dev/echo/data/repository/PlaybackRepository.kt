@@ -26,6 +26,8 @@ interface PlaybackRepository {
 
     fun sleep(minutes: Int)
 
+    fun loop(action: LoopAction)
+
     fun queue(items: List<Track>, next: Boolean)
 
     fun move(a: Int, b: Int)
@@ -33,4 +35,10 @@ interface PlaybackRepository {
     fun remove(index: Int)
 
     fun jump(index: Int)
+}
+
+enum class LoopAction {
+    START,
+    END,
+    CLEAR,
 }

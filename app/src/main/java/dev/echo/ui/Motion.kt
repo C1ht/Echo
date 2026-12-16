@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import dev.echo.data.local.motionEnabled
 import kotlinx.coroutines.delay
 
 data class PlayerMotion(
@@ -34,6 +35,7 @@ data class PlayerMotion(
 
 @Composable
 fun SharedTransitionScope.playerMotion(visibility: AnimatedVisibilityScope): PlayerMotion {
+    if (!Pref.current.motionEnabled()) return PlayerMotion(Modifier, Modifier, Modifier, Modifier)
     val physics = BoundsTransform { _, _ -> spring(.84f, 290f) }
     return PlayerMotion(
         Modifier.sharedElement(
@@ -73,7 +75,7 @@ fun Modifier.cardPress(onLongClick: (() -> Unit)? = null, onClick: () -> Unit): 
 
 @Composable
 fun Modifier.arrive(index: Int): Modifier {
-    if (index >= 9) return this
+    if (!Pref.current.motionEnabled() || index >= 9) return this
     val amount = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(28L * index)

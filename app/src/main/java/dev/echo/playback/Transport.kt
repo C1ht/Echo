@@ -20,6 +20,8 @@ data class Now(
     val repeat: Int = 0,
     val sleep: Long = 0,
     val error: String? = null,
+    val loop: SectionLoop? = null,
+    val nextIndex: Int = -1,
 ) {
     val id
         get() = ids.getOrNull(index)
@@ -118,6 +120,10 @@ class Playback @Inject constructor(@ApplicationContext private val context: Cont
                     else -> Player.REPEAT_MODE_OFF
                 }
         }
+    }
+
+    override fun loop(action: dev.echo.data.repository.LoopAction) {
+        service?.loop(action)
     }
 
     override fun sleep(minutes: Int) {

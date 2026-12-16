@@ -68,6 +68,7 @@ class Routes {
     var editor by mutableStateOf<Track?>(null)
     var save by mutableStateOf<List<Track>?>(null)
     var wrapped by mutableStateOf(false)
+    var setupLibrary by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var folder by mutableStateOf("")
     var category by mutableStateOf("Playlists")
@@ -100,6 +101,7 @@ fun Btn(icon: ImageVector, label: String, color: Color = Ink, size: Int = 24, cl
 
 @Composable
 fun Modifier.pressMotion(source: MutableInteractionSource, strength: Float = .84f): Modifier {
+    if (!Pref.current.motionEnabled()) return this
     val pressed by source.collectIsPressedAsState()
     val scale by
         animateFloatAsState(if (pressed) strength else 1f, spring(.48f, 520f), label = "Press")
@@ -141,17 +143,18 @@ fun Names(
     active: Boolean = false,
     marquee: Boolean = false,
 ) {
+    val scroll = marquee && Pref.current.motionEnabled() && Pref.current[Keys.scrollTitles] != false
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             title,
-            if (marquee) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+            if (scroll) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
             color = if (active) Accent else Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Label(sub, if (marquee) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
+        Label(sub, if (scroll) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
     }
 }
 
@@ -215,6 +218,10 @@ fun EchoApp(vm: MainViewModel) {
     val playing by
         remember { vm.audio.state.map { it.playing }.distinctUntilChanged() }
             .collectAsStateWithLifecycle(false)
+    LaunchedEffect(vm) {
+        val first = vm.initialTab.await()
+        if (routes.tab == 0) routes.tab = first
+    }
     val active = data.index[id]
     val context = LocalContext.current
     val theme = prefs.themeName()
@@ -322,8 +329,12 @@ fun EchoApp(vm: MainViewModel) {
                                 if (active != null)
                                     androidx.compose.animation.AnimatedVisibility(
                                         !routes.player,
-                                        enter = fadeIn(),
-                                        exit = fadeOut(),
+                                        enter =
+                                            if (prefs.motionEnabled()) fadeIn()
+                                            else EnterTransition.None,
+                                        exit =
+                                            if (prefs.motionEnabled()) fadeOut()
+                                            else ExitTransition.None,
                                     ) {
                                         Mini(active, playerMotion(this))
                                     }
@@ -349,12 +360,27 @@ fun EchoApp(vm: MainViewModel) {
                     AnimatedVisibility(
                         routes.player,
                         enter =
-                            fadeIn(tween(265)) + slideInVertically(spring(.9f, 320f)) { it / 5 },
-                        exit = fadeOut(tween(220)) + slideOutVertically { it / 5 },
+                            if (!prefs.motionEnabled()) EnterTransition.None
+                            else
+                                fadeIn(tween(265)) +
+                                    slideInVertically(spring(.9f, 320f)) { it / 5 },
+                        exit =
+                            if (!prefs.motionEnabled()) ExitTransition.None
+                            else fadeOut(tween(220)) + slideOutVertically { it / 5 },
                     ) {
                         if (active != null) FullPlayer(active, playerMotion(this))
                     }
-                    if (routes.lyrics && active != null) LyricsScreen(active)
+                    AnimatedVisibility(
+                        routes.lyrics,
+                        enter =
+                            if (prefs.motionEnabled()) fadeIn() + slideInVertically { it / 7 }
+                            else EnterTransition.None,
+                        exit =
+                            if (prefs.motionEnabled()) fadeOut() + slideOutVertically { it / 7 }
+                            else ExitTransition.None,
+                    ) {
+                        if (active != null) LyricsScreen(active)
+                    }
                     routes.editor?.let { TagScreen(it) }
                     SnackbarHost(
                         snack,

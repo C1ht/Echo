@@ -21,6 +21,14 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     val recap = library.recap
     val db = library.catalog.live(Catalog())
+    val initialTab =
+        viewModelScope.async {
+            when (library.options.first()[Keys.startTab]) {
+                "Search" -> 1
+                "Library" -> 2
+                else -> 0
+            }
+        }
     val prefs = library.options.live(emptyPreferences())
     val rules = library.rules.live(emptyList())
     val scan = library.status

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
@@ -83,11 +84,21 @@ fun Home() {
     val db = DB.current
     var filter by rememberSaveable { mutableStateOf("All") }
     var sections by remember { mutableStateOf(emptyMap<String, List<Shelf>>()) }
+    val p = Pref.current
+    val date = java.time.LocalDate.now().toEpochDay()
+    var mix by remember { mutableStateOf(emptyList<Track>()) }
     LaunchedEffect(db, filter) { sections = withContext(Dispatchers.Default) { db.home(filter) } }
+    LaunchedEffect(db.tracks, date, p[Keys.hiddenHome]) {
+        mix =
+            if (p.homeVisible("Daily mix")) withContext(Dispatchers.Default) { db.tracks.mix(date) }
+            else emptyList()
+    }
     val scan by vm.scan.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Top("Home") {
+                if (db.tracks.isNotEmpty())
+                    Btn(Icons.Rounded.AutoAwesome, "Mix builder") { nav.sheet = "Mix builder" }
                 Btn(Icons.Rounded.Insights, "Echo Wrapped") { nav.wrapped = true }
                 Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
             }
@@ -102,7 +113,7 @@ fun Home() {
         else if (sections.isNotEmpty() && sections.values.all { it.isEmpty() })
             item { Empty("No $filter found. Check your folder rules in Settings.") }
         val ongoing = sections["Continue Listening"].orEmpty()
-        if (ongoing.isNotEmpty())
+        if (p.homeVisible("Continue Listening") && ongoing.isNotEmpty())
             item {
                 Title(
                     "Continue Listening",
@@ -118,43 +129,56 @@ fun Home() {
                     }
                 }
             }
-        item {
-            Column(
-                Modifier.arrive(2).padding(start = 16.dp, end = 16.dp, top = 21.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                sections["Recents"].orEmpty().chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { s ->
-                            Row(
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Raised)
-                                    .cardPress(
-                                        onClick = { nav.open(s, vm) },
-                                        onLongClick = { nav.options(s) },
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ShelfArt(s, Modifier.size(60.dp), 0)
-                                Text(
-                                    s.title,
-                                    Modifier.padding(horizontal = 9.dp),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+        if (mix.isNotEmpty() && filter != "Podcasts") item { DailyMix(mix) }
+        if (
+            db.tracks.isNotEmpty() &&
+                sections.values.any { it.isNotEmpty() } &&
+                sections.none { p.homeVisible(it.key) && it.value.isNotEmpty() } &&
+                (filter == "Podcasts" || mix.isEmpty())
+        )
+            item { Empty("Enable more sections in Settings → Home & library.") }
+        if (p.homeVisible("Recents"))
+            item {
+                Column(
+                    Modifier.arrive(2).padding(start = 16.dp, end = 16.dp, top = 21.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sections["Recents"].orEmpty().chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { s ->
+                                Row(
+                                    Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Raised)
+                                        .cardPress(
+                                            onClick = { nav.open(s, vm) },
+                                            onLongClick = { nav.options(s) },
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ShelfArt(s, Modifier.size(60.dp), 0)
+                                    Text(
+                                        s.title,
+                                        Modifier.padding(horizontal = 9.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        lineHeight = 16.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
-        }
         sections
-            .filter { it.key !in listOf("Recents", "Continue Listening") && it.value.isNotEmpty() }
+            .filter {
+                p.homeVisible(it.key) &&
+                    it.key !in listOf("Recents", "Continue Listening") &&
+                    it.value.isNotEmpty()
+            }
             .forEach { (name, list) ->
                 item {
                     Title(name, Modifier.padding(start = 18.dp, top = 24.dp, bottom = 13.dp))
@@ -197,7 +221,10 @@ fun Welcome() {
         )
         val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         Button(
-            onClick = { nav.settings = true },
+            onClick = {
+                nav.setupLibrary = true
+                nav.settings = true
+            },
             modifier = Modifier.pressMotion(source, .95f),
             interactionSource = source,
         ) {
@@ -243,12 +270,18 @@ fun Tile(s: Shelf, modifier: Modifier, click: () -> Unit) {
 @Composable
 fun ShelfRow(s: Shelf, index: Int = 0, click: () -> Unit) {
     val nav = Nav.current
+    val dense = Pref.current[Keys.dense] == true
     val active = s.single && s.key == Active.current?.id
     Row(
         Modifier.fillMaxWidth()
             .arrive(index)
             .cardPress({ nav.options(s) }, click)
-            .padding(start = 17.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(
+                start = 17.dp,
+                end = 4.dp,
+                top = if (dense) 4.dp else 8.dp,
+                bottom = if (dense) 4.dp else 8.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (s.kind == "Folders")
@@ -258,7 +291,7 @@ fun ShelfRow(s: Shelf, index: Int = 0, click: () -> Unit) {
             ) {
                 Icon(Icons.Rounded.Folder, null, tint = Accent)
             }
-        else ShelfArt(s, Modifier.size(58.dp), 14)
+        else ShelfArt(s, Modifier.size(if (dense) 46.dp else 58.dp), 14)
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             if (s.single) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,13 +348,71 @@ fun Search() {
         placeholder = { Text("Artists, songs, lyrics…") },
     )
     Chips(
-        listOf("All", "Songs", "Albums", "Artists", "Podcasts", "Playlists", "Folders", "Lyrics"),
+        listOf(
+            "All",
+            "Songs",
+            "Albums",
+            "Artists",
+            "Podcasts",
+            "Playlists",
+            "Folders",
+            "Genres",
+            "Lyrics",
+        ),
         category,
     ) {
         vm.category.value = it
     }
-    if (text.isBlank()) Empty("Search your local library, including lyrics.")
-    else if (results.isEmpty()) Empty("No matches in $category")
+    if (text.isBlank()) {
+        val db = DB.current
+        val genres =
+            remember(db.tracks) {
+                db.groups("Genres").sortedByDescending { it.items.size }.take(16)
+            }
+        if (genres.isEmpty()) Empty("Search your local library, including lyrics.")
+        else
+            LazyVerticalGrid(
+                GridCells.Fixed(2),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                gridItems(genres) { i, g ->
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .height(108.dp)
+                            .arrive(i)
+                            .clip(CardShape)
+                            .background(Raised)
+                            .cardPress { nav.detail = g }
+                    ) {
+                        g.cover?.let { SoftCover(it, Modifier.matchParentSize(), .25f) }
+                        Art(
+                            g.cover,
+                            Modifier.align(Alignment.BottomEnd)
+                                .offset(14.dp, 20.dp)
+                                .rotate(16f)
+                                .size(88.dp),
+                        )
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(listOf(Raised, Color.Transparent))
+                                )
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                g.title,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Label(trackCount(g.items.size))
+                        }
+                    }
+                }
+            }
+    } else if (results.isEmpty()) Empty("No matches in $category")
     else
         LazyColumn(contentPadding = PaddingValues(vertical = 14.dp)) {
             results
@@ -392,7 +483,10 @@ fun LibraryScreen() {
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
-    Chips(listOf("Playlists", "Artists", "Albums", "Songs", "Podcasts", "Folders"), category) {
+    Chips(
+        listOf("Playlists", "Artists", "Albums", "Songs", "Podcasts", "Folders", "Genres"),
+        category,
+    ) {
         nav.category = it
         nav.folder = ""
     }

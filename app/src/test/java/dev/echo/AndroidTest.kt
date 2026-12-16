@@ -172,6 +172,79 @@ class AndroidTest {
         assertEquals(180, decoded.height)
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun searchableSettingsAndVinyl() {
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Search settings").assertExists()
+        capture(".settings.png")
+        compose.onNode(hasSetTextAction()).performTextInput("vinyl")
+        compose.onNodeWithText("Player").performClick()
+        compose.onNodeWithText("Now Playing layout").assertExists()
+        compose.onNodeWithText("Vinyl").performScrollTo().performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodes(hasText("Vinyl") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("Vinyl", runBlocking { playback.repository.options.first()[Keys.coverShape] })
+        compose.onNodeWithText("Docked").performScrollTo().performClick()
+        compose.waitUntil(10000) {
+            compose
+                .onAllNodes(hasText("Docked") and isSelected())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals("Docked", runBlocking { playback.repository.options.first()[Keys.mini] })
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Clear settings search").performClick()
+        compose.onNodeWithText("Lyrics").performScrollTo().performClick()
+        compose.onNodeWithText("Center").performClick()
+        compose.waitUntil(10000) {
+            compose
+                .onAllNodes(hasText("Center") and isSelected())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals("Center", runBlocking { playback.repository.options.first()[Keys.lyricAlign] })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun mixBuilderFiltersByGenre() {
+        val tracks =
+            listOf("Folk", "Soul", "House").mapIndexed { i, genre ->
+                sample()
+                    .copy(
+                        id = "id-" + i,
+                        title = "Track " + i,
+                        genre = genre,
+                        artist = listOf("The Birches", "June Lake", "Prism Coast")[i],
+                        albumArtist = listOf("The Birches", "June Lake", "Prism Coast")[i],
+                        album = listOf("Daybreak", "In Bloom", "City Lights")[i],
+                        albumId = genre,
+                        uri = "file:///songs/" + i + ".mp3",
+                    )
+            }
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.db.synchronize(tracks, emptyMap(), emptyList())
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Daily mix").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture(".mix.png")
+        compose.onNodeWithContentDescription("Build a mix").performClick()
+        compose.onNodeWithText("Folk").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("1 track  ·  1:00").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Save playlist").assertIsEnabled()
+        compose.onNodeWithText("Unplayed").performClick()
+        compose.onNodeWithText("Clear").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("3 tracks  ·  3:00").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun sample() =
         Track(
             "a",

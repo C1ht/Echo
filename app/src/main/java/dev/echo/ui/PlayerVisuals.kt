@@ -20,15 +20,16 @@ import dev.echo.data.local.*
 import kotlin.math.*
 
 @Composable
-fun Backdrop(t: Track, content: @Composable () -> Unit) {
+fun Backdrop(t: Track?, preview: Boolean = false, content: @Composable () -> Unit) {
     val p = Pref.current
-    val blurred = p.playerStyle() == "Liquid Glass" || p[Keys.blur] == true
-    val ambient = p.themeName() == "Artwork"
+    val mode = if (p.playerStyle() == "Liquid Glass") "Blur" else p.backgroundStyle()
+    val blurred = mode == "Blur"
+    val ambient = mode == "Flow"
     val base = MaterialTheme.colorScheme.background
-    val tint = Tint.current
+    val tint = if (mode == "Solid") base else Tint.current
     val gradient = Brush.verticalGradient(0f to tint, .58f to lerp(tint, base, .52f), 1f to base)
     Box(Modifier.fillMaxSize().clipToBounds().background(gradient)) {
-        if (blurred || ambient) {
+        if (t != null && (blurred || ambient)) {
             SoftCover(
                 t,
                 Modifier.matchParentSize(),
@@ -39,6 +40,11 @@ fun Backdrop(t: Track, content: @Composable () -> Unit) {
                     .background(Brush.verticalGradient(listOf(Color.Transparent, base.copy(.72f))))
             )
         }
+        if (ambient)
+            ColorFlow(
+                Modifier.matchParentSize(),
+                (preview || LocalPlaying.current) && p.motionEnabled(),
+            )
         content()
     }
 }
@@ -107,7 +113,7 @@ fun TimelineSlider(
     val style = Pref.current.playerStyle()
     val context = LocalContext.current
     val waveform = style == "SoundCloud"
-    val wave = style == "Expressive"
+    val wave = style == "Expressive" && Pref.current.motionEnabled()
     var peaks by remember(track.uri, track.stamp, waveform) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(track.uri, track.stamp, waveform) {
         if (waveform) peaks = Waveform.load(context, track)

@@ -11,6 +11,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -54,20 +55,39 @@ import dev.echo.playback.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-fun Modifier.skipGesture(audio: Listen) =
-    pointerInput(audio) {
-        var distance = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { distance = 0f },
-            onDragEnd = {
-                if (distance > 64.dp.toPx()) audio.previous()
-                if (distance < -64.dp.toPx()) audio.next()
-            },
-        ) { change, dx ->
-            change.consume()
-            distance += dx
+@Composable
+fun Modifier.skipGesture(audio: Listen): Modifier {
+    if (Pref.current[Keys.skipSwipe] == false) return this
+    val feedback = LocalHapticFeedback.current
+    val haptic = Pref.current[Keys.haptic] != false
+    val animated = Pref.current.motionEnabled()
+    val shift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    return graphicsLayer { translationX = shift.value }
+        .pointerInput(audio, haptic, animated) {
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { distance = 0f },
+                onDragEnd = {
+                    scope.launch { shift.animateTo(0f, spring(.72f, 340f)) }
+                    if (haptic && kotlin.math.abs(distance) > 64.dp.toPx())
+                        feedback.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                        )
+                    if (distance > 64.dp.toPx()) audio.previous()
+                    if (distance < -64.dp.toPx()) audio.next()
+                },
+                onDragCancel = { scope.launch { shift.animateTo(0f) } },
+            ) { change, dx ->
+                change.consume()
+                distance += dx
+                if (animated) {
+                    val target = distance.coerceIn(-180.dp.toPx(), 180.dp.toPx()) * .30f
+                    scope.launch { shift.snapTo(target) }
+                }
+            }
         }
-    }
+}
 
 @Composable
 fun Heart(t: Track) {
@@ -87,11 +107,14 @@ fun Mini(t: Track, motion: PlayerMotion) {
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     val color = Tint.current
+    val mini = Pref.current[Keys.mini] ?: "Floating"
+    val compact = mini == "Compact"
+    val docked = mini == "Docked"
     Box(
         Modifier.testTag("mini")
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .padding(horizontal = if (docked) 0.dp else 9.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(if (docked) 0.dp else if (compact) 32.dp else 22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
             .clickable { nav.player = true }
             .skipGesture(audio)
@@ -106,13 +129,22 @@ fun Mini(t: Track, motion: PlayerMotion) {
                 }
             }
     ) {
-        if (Pref.current.themeName() == "Artwork" || Pref.current[Keys.blur] == true)
+        if (Pref.current.backgroundStyle() in listOf("Flow", "Blur"))
             SoftCover(t, Modifier.matchParentSize(), .14f)
         Row(
-            Modifier.padding(start = 9.dp, end = 4.dp, top = 9.dp, bottom = 11.dp),
+            Modifier.padding(
+                start = 9.dp,
+                end = 4.dp,
+                top = if (compact) 2.dp else 9.dp,
+                bottom = if (compact) 4.dp else 11.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Art(t, Modifier.size(46.dp).then(motion.art))
+            Art(
+                t,
+                Modifier.size(if (compact) 38.dp else 46.dp).then(motion.art),
+                if (compact) 28 else 13,
+            )
             if (now.playing) PlayingBars(Modifier.padding(start = 8.dp))
             Names(
                 t.title,
@@ -120,7 +152,7 @@ fun Mini(t: Track, motion: PlayerMotion) {
                 Modifier.weight(1f).padding(horizontal = 10.dp).then(motion.metadata),
                 marquee = true,
             )
-            Box(motion.favorite) { Heart(t) }
+            if (!compact) Box(motion.favorite) { Heart(t) }
             Box(motion.playback) {
                 Btn(
                     if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -130,6 +162,7 @@ fun Mini(t: Track, motion: PlayerMotion) {
                     audio.toggle()
                 }
             }
+            if (docked || compact) Btn(Icons.Rounded.SkipNext, "Skip forward") { audio.next() }
         }
         val progress by
             animateFloatAsState(
@@ -162,6 +195,7 @@ fun Track.quality() =
 @Composable
 fun FullPlayer(t: Track, motion: PlayerMotion) {
     val style = Pref.current.playerStyle()
+    val scrollText = Pref.current[Keys.scrollTitles] != false && Pref.current.motionEnabled()
     val glass = style == "Liquid Glass"
     val radius =
         when (style) {
@@ -245,25 +279,33 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Art(
+                    PlayerCover(
                         t,
                         Modifier.padding(vertical = 12.dp)
                             .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
                             .then(motion.art)
-                            .shadow(15.dp, RoundedCornerShape(radius.dp))
+                            .shadow(
+                                15.dp,
+                                when (Pref.current[Keys.coverShape]) {
+                                    "Vinyl" -> CircleShape
+                                    "Square" -> RoundedCornerShape(4.dp)
+                                    else -> RoundedCornerShape(radius.dp)
+                                },
+                            )
                             .skipGesture(audio)
                             .then(drag),
                         radius,
                     )
-                    Label(
-                        t.quality(),
-                        Modifier.padding(vertical = 6.dp)
-                            .clip(CircleShape)
-                            .background(Ink.copy(0.09f))
-                            .padding(horizontal = 13.dp, vertical = 5.dp),
-                        Ink,
-                        12,
-                    )
+                    if (Pref.current[Keys.showQuality] != false)
+                        Label(
+                            t.quality(),
+                            Modifier.padding(vertical = 6.dp)
+                                .clip(CircleShape)
+                                .background(Ink.copy(0.09f))
+                                .padding(horizontal = 13.dp, vertical = 5.dp),
+                            Ink,
+                            12,
+                        )
                     Row(
                         Modifier.fillMaxWidth().padding(top = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -276,12 +318,17 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                         ) {
                             Text(
                                 t.title,
-                                Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                                if (scrollText) Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                else Modifier,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 25.sp,
                                 maxLines = 1,
                             )
-                            Label(t.artist, Modifier.basicMarquee(), size = 17)
+                            Label(
+                                t.artist,
+                                if (scrollText) Modifier.basicMarquee() else Modifier,
+                                size = 17,
+                            )
                         }
                         Box(motion.favorite) { Heart(t) }
                     }
@@ -293,6 +340,7 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                         Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
                         Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
                     }
+                    if (Pref.current[Keys.showNext] != false) NextCard()
                     LyricsCard(t)
                     Spacer(Modifier.height(36.dp))
                 }
@@ -313,6 +361,20 @@ fun SeekBar(t: Track) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Label(clock(position))
+        val nav = Nav.current
+        now.loop?.let { loop ->
+            Label(
+                "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
+                Modifier.clickable { nav.sheet = "Audio" },
+                Accent,
+            )
+        }
+        if (drag != null && now.loop == null)
+            Label(
+                (if (position >= now.position) "+" else "−") +
+                    clock(kotlin.math.abs(position - now.position)),
+                color = Accent,
+            )
         Label("−" + clock(now.duration - position))
     }
 }
@@ -443,13 +505,29 @@ fun LyricsScreen(t: Track) {
     val active = lines.active(time)
     val list = rememberLazyListState()
     val margin = LocalConfiguration.current.screenHeightDp / 4
+    val prefs = Pref.current
+    val font = prefs[Keys.lyricFont] ?: 30
+    val center = prefs[Keys.lyricAlign] == "Center"
+    val view = LocalView.current
+    val awake = prefs[Keys.keepAwake] == true && now.playing
+    DisposableEffect(view, awake) {
+        val original = view.keepScreenOn
+        if (awake) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = original }
+    }
+    var following by remember(t.id) { mutableStateOf(true) }
+    val scrolling by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(scrolling) { if (scrolling) following = false }
     val context = LocalContext.current
     val tint = Tint.current
     var selecting by remember(t.id) { mutableStateOf(false) }
     val chosen = remember(t.id, lines) { mutableStateListOf<Int>() }
     BackHandler { if (selecting) selecting = false else nav.lyrics = false }
-    LaunchedEffect(active, t.id, selecting) {
-        if (!selecting && active >= 0) list.animateScrollToItem(active)
+    LaunchedEffect(active, t.id, selecting, following) {
+        if (!selecting && following && active >= 0) {
+            if (prefs.motionEnabled()) list.animateScrollToItem(active)
+            else list.scrollToItem(active)
+        }
     }
     Backdrop(t) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -484,6 +562,13 @@ fun LyricsScreen(t: Track) {
                     Text("${offset/1000f}s")
                     TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
                 }
+            if (!following && !selecting && active >= 0)
+                FilledTonalButton(
+                    onClick = { following = true },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("Follow")
+                }
             if (lines.isEmpty()) Empty("No lyrics for this track.")
             LazyColumn(
                 Modifier.weight(1f),
@@ -502,7 +587,7 @@ fun LyricsScreen(t: Track) {
                         animateColorAsState(
                             if (selecting && focus) Accent
                             else if (focus || (!selecting && line.time == null)) Ink
-                            else Ink.copy(0.44f),
+                            else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
                             label = "Line",
                         )
                     val text =
@@ -521,10 +606,11 @@ fun LyricsScreen(t: Track) {
                         text,
                         Modifier.fillMaxWidth()
                             .graphicsLayer {
-                                transformOrigin = TransformOrigin(0f, .5f)
-                                scaleX = .89f + .10f * emphasis
+                                transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
+                                scaleX = if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
                                 scaleY = scaleX
-                                translationY = (1 - emphasis) * 5.dp.toPx()
+                                translationY =
+                                    if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx() else 0f
                             }
                             .clip(CardShape)
                             .background(
@@ -537,11 +623,15 @@ fun LyricsScreen(t: Track) {
                                         else vm.messages.tryEmit("Choose up to eight lines")
                                     }
                                 } else
-                                    line.time?.let { vm.audio.seek((it + offset).coerceAtLeast(0)) }
+                                    line.time?.let {
+                                        following = true
+                                        vm.audio.seek((it + offset).coerceAtLeast(0))
+                                    }
                             }
                             .padding(vertical = 11.dp),
-                        fontSize = 30.sp,
-                        lineHeight = 39.sp,
+                        fontSize = font.sp,
+                        textAlign = if (center) TextAlign.Center else TextAlign.Start,
+                        lineHeight = (font + 9).sp,
                         color = color,
                         fontWeight = FontWeight.Bold,
                     )
