@@ -59,3 +59,63 @@ object LyricsParser {
         else lines.filter { it.time != null }.sortedBy { it.time }
     }
 }
+
+/** Pure helpers for writing and timing LRC text. */
+object Lrc {
+    private val tag = Regex("""([\[<])(\d+):(\d{1,2})(?:([.:])(\d{1,3}))?([\]>])""")
+
+    /** Formats a timestamp body such as `01:02.34`, with 2 or 3 fraction digits. */
+    fun stamp(ms: Long, digits: Int = 2): String {
+        val n = ms.coerceAtLeast(0)
+        val fraction =
+            if (digits == 3) String.format(java.util.Locale.ROOT, ".%03d", n % 1000)
+            else String.format(java.util.Locale.ROOT, ".%02d", n % 1000 / 10)
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", n / 60000, n / 1000 % 60) +
+            fraction
+    }
+
+    /**
+     * Moves every line and word timestamp by [delta] ms, clamping at zero. Metadata tags and
+     * untimed lines stay as they were; millisecond stamps keep three digits.
+     */
+    fun shift(source: String, delta: Long): String =
+        if (delta == 0L) source
+        else
+            tag.replace(source) { m ->
+                val g = m.groupValues
+                if ((g[1] == "[") != (g[6] == "]")) return@replace m.value
+                val ms =
+                    (g[2].toLongOrNull() ?: 0) * 60000 +
+                        g[3].toLong() * 1000 +
+                        g[5].padEnd(3, '0').toLong()
+                g[1] + stamp(ms + delta, if (g[5].length == 3) 3 else 2) + g[6]
+            }
+
+    /** Builds LRC text; lines without a time are written without a tag. */
+    fun build(lines: List<Pair<Long?, String>>): String =
+        lines.joinToString("\n") { (time, text) ->
+            if (time == null) text.trim() else "[${stamp(time)}]${text.trim()}"
+        }
+
+    /** Splits pasted lyrics into lines, dropping LRC tags and blank lines. */
+    fun plain(source: String): List<String> =
+        LyricsParser.parse(source).map { it.text }.filter { it.isNotBlank() }
+
+    /** How far each word has been sung, from 0 to 1. A word lasts until the next one starts. */
+    fun fill(words: List<Word>, time: Long, end: Long?): List<Float> =
+        words.mapIndexed { i, w ->
+            val until = words.getOrNull(i + 1)?.time ?: end ?: (w.time + 600)
+            when {
+                time < w.time -> 0f
+                until <= w.time || time >= until -> 1f
+                else -> (time - w.time).toFloat() / (until - w.time)
+            }
+        }
+
+    /**
+     * Estimates the playback position between player updates, which arrive every few hundred ms.
+     * The guess never runs more than [limit] ms past the last update.
+     */
+    fun extrapolate(position: Long, updatedAt: Long, now: Long, playing: Boolean, limit: Long = 400) =
+        if (!playing) position else position + (now - updatedAt).coerceIn(0, limit)
+}
