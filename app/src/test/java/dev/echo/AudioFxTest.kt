@@ -60,4 +60,14 @@ class AudioFxTest {
         assertTrue(nightcore.speed!! > 20 && nightcore.semitones!! > 0)
         assertEquals(0, fxPresets.getValue("Off").reverb.mix)
     }
+
+    @Test
+    fun silenceLevelDefaultsToMedia3Tuning() {
+        assertEquals(SilenceLevel.Normal, SilenceLevel.of(preferencesOf()))
+        assertEquals(SilenceLevel.Normal, SilenceLevel.of(preferencesOf(Keys.silenceLevel to "Loud")))
+        assertEquals(
+            SilenceLevel.Aggressive,
+            SilenceLevel.of(preferencesOf(Keys.silenceLevel to "Aggressive")),
+        )
+    }
 }

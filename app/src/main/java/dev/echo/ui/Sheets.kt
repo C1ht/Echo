@@ -100,8 +100,8 @@ fun Sheets(name: String) {
             "Queue" -> Queue(now)
             "Chapters" ->
                 if (t != null) {
-                    val chapters by
-                        produceState(emptyList<Chapter>(), t.id) { value = vm.chapters(t) }
+                    var chapters by remember(t.id) { mutableStateOf(emptyList<Chapter>()) }
+                    LaunchedEffect(t.id) { chapters = vm.chapters(t) }
                     LazyColumn(Modifier.fillMaxHeight(0.7f)) {
                         items(chapters) { c ->
                             val playing = chapters.lastOrNull { it.start <= now.position } == c

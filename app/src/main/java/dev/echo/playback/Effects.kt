@@ -269,3 +269,28 @@ class Effects {
         last = null
     }
 }
+
+/** How eagerly "Skip silence" cuts pauses. Normal is Media3's own tuning, as before. */
+enum class SilenceLevel(val label: String, val detail: String) {
+    Gentle("Gentle", "Only long, near-silent pauses"),
+    Normal("Normal", "Pauses longer than 0.1 s"),
+    Aggressive("Aggressive", "Also trims quiet breaths and short gaps");
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun processor() =
+        when (this) {
+            Gentle ->
+                androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(
+                    400_000, 0.4f, 2_000_000, 10, 400
+                )
+            Normal -> androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor()
+            Aggressive ->
+                androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(
+                    60_000, 0.08f, 600_000, 5, 2048
+                )
+        }
+
+    companion object {
+        fun of(p: Preferences) = entries.firstOrNull { it.name == p[Keys.silenceLevel] } ?: Normal
+    }
+}

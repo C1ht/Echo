@@ -144,10 +144,35 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-    private fun buildPlayer(focus: Boolean) =
-        ExoPlayer.Builder(
+    private var silenceLevel = SilenceLevel.Normal
+
+    // The silence threshold is fixed when the audio sink is built, so each player gets the level
+    // in force at that moment and a change rebuilds the player (see rebuildPlayer).
+    private fun buildPlayer(focus: Boolean): ExoPlayer {
+        val level = silenceLevel
+        val renderers =
+            object : DefaultRenderersFactory(this) {
+                override fun buildAudioSink(
+                    context: android.content.Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ) =
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessorChain(
+                            androidx.media3.exoplayer.audio.DefaultAudioSink
+                                .DefaultAudioProcessorChain(
+                                    arrayOf(),
+                                    level.processor(),
+                                    androidx.media3.common.audio.SonicAudioProcessor(),
+                                )
+                        )
+                        .build()
+            }
+        return ExoPlayer.Builder(
                 this,
-                DefaultRenderersFactory(this)
+                renderers
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                     .setEnableDecoderFallback(true),
             )
@@ -155,6 +180,37 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+    }
+
+    /** Swap in a fresh player with the same queue, position and state (used for the sink). */
+    private fun rebuildPlayer() {
+        crossfade.cancel()
+        val old = player
+        val next = buildPlayer(false)
+        val items = List(old.mediaItemCount) { old.getMediaItemAt(it) }
+        if (items.isNotEmpty()) {
+            next.setMediaItems(items, old.currentMediaItemIndex, old.currentPosition.coerceAtLeast(0))
+            next.prepare()
+        }
+        next.repeatMode = old.repeatMode
+        next.shuffleModeEnabled = old.shuffleModeEnabled
+        next.pauseAtEndOfMediaItems = old.pauseAtEndOfMediaItems
+        next.playbackParameters = old.playbackParameters
+        next.skipSilenceEnabled = old.skipSilenceEnabled
+        next.volume = old.volume
+        val resume = old.playWhenReady
+        old.removeListener(this)
+        rack.release()
+        player = next
+        session.setPlayer(next)
+        old.release()
+        next.setAudioAttributes(attributes, true)
+        // Listen only now, so loading the same queue does not count as a new play.
+        next.addListener(this)
+        next.playWhenReady = resume
+        configure()
+        wakeTicker.trySend(Unit)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -234,6 +290,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 )
                     crossfade.cancel()
                 prefs = it
+                val level = SilenceLevel.of(it)
+                if (level != silenceLevel) {
+                    silenceLevel = level
+                    rebuildPlayer()
+                }
                 configure()
             }
         }

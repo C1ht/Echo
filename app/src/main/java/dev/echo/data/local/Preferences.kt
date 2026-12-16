@@ -57,6 +57,7 @@ object Keys {
     val reverbDecay = intPreferencesKey("reverbDecay")
     val fxPreset = stringPreferencesKey("fxPreset")
     val shake = booleanPreferencesKey("shakeExtend")
+    val silenceLevel = stringPreferencesKey("silenceLevel")
 
     val theme = stringPreferencesKey("theme")
     val style = stringPreferencesKey("playerStyle")

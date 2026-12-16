@@ -152,5 +152,20 @@ private fun SpeedPanel() {
 
 @Composable
 fun SilenceSettings() {
+    val vm = VM.current
+    val p = Pref.current
     Toggle("Skip silence", Keys.silence)
+    if (p[Keys.silence] == true) {
+        val level = SilenceLevel.of(p)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SilenceLevel.entries.forEach {
+                FilterChip(
+                    it == level,
+                    { vm.set(Keys.silenceLevel, it.name) },
+                    { Text(it.label) },
+                )
+            }
+        }
+        Label(level.detail)
+    }
 }

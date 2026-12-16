@@ -373,7 +373,8 @@ fun SeekBar(t: Track) {
     }
     val vm = VM.current
     val cues by remember(t.id) { vm.cues(t) }.collectAsStateWithLifecycle(emptyList())
-    val chapters by produceState(emptyList<Chapter>(), t.id, t.stamp) { value = vm.chapters(t) }
+    var chapters by remember(t.id, t.stamp) { mutableStateOf(emptyList<Chapter>()) }
+    LaunchedEffect(t.id, t.stamp) { chapters = vm.chapters(t) }
     // A long press opens the marker menu instead of seeking where the finger landed.
     var held by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<Long?>(null) }
