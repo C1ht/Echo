@@ -64,6 +64,8 @@ constructor(
 
     fun cues(id: String) = dao.cues(id)
 
+    suspend fun chapters(track: Track) = dev.echo.data.local.Chapters.load(context, track)
+
     suspend fun addCue(cue: HotCue) = dao.addCue(cue)
 
     suspend fun removeCue(id: Long) = dao.removeCue(id)

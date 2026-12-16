@@ -83,6 +83,7 @@ class Headers {
     var rate = 0
     var codec = ""
     var synced: ByteArray? = null
+    val chapters = mutableListOf<Chapter>()
 
     fun gain(key: String) =
         tags["REPLAYGAIN_${key}_GAIN"]?.trim()?.substringBefore(' ')?.toFloatOrNull()?.takeIf {
@@ -138,6 +139,7 @@ class Headers {
                             "TXXX" -> f.strings(1).let { tags[it.first().uppercase()] = it.last() }
                             "USLT" -> tags["LYRICS"] = f.strings(4).last()
                             "SYLT" -> synced = f.body
+                            "CHAP" -> id3Chapter(f.body, magic[3].code)?.let(chapters::add)
                             else ->
                                 id3Names.entries
                                     .firstOrNull { it.value == f.id }

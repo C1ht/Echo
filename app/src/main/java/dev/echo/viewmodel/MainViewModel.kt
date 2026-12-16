@@ -63,6 +63,8 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun cues(track: Track) = library.cues(track)
 
+    suspend fun chapters(track: Track) = library.chapters(track)
+
     fun addCue(track: Track, position: Long, color: Int) = run {
         library.addCue(track, position, color)
     }

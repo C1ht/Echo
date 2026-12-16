@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.zIndex
@@ -97,6 +98,32 @@ fun Sheets(name: String) {
             "Equalizer", "Audio" -> AudioFx("Equalizer")
             "Speed" -> AudioFx("Speed & pitch")
             "Queue" -> Queue(now)
+            "Chapters" ->
+                if (t != null) {
+                    val chapters by
+                        produceState(emptyList<Chapter>(), t.id) { value = vm.chapters(t) }
+                    LazyColumn(Modifier.fillMaxHeight(0.7f)) {
+                        items(chapters) { c ->
+                            val playing = chapters.lastOrNull { it.start <= now.position } == c
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable {
+                                        vm.audio.seek(c.start)
+                                        close()
+                                    }
+                                    .padding(horizontal = 21.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Label(clock(c.start), Modifier.width(72.dp), if (playing) Accent else Dim)
+                                Text(
+                                    c.title,
+                                    color = if (playing) Accent else Ink,
+                                    fontWeight = if (playing) FontWeight.Bold else null,
+                                )
+                            }
+                        }
+                    }
+                }
             "Sleep timer" -> {
                 if (now.sleep != 0L)
                     Action(

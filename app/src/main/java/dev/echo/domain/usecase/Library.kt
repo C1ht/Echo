@@ -35,6 +35,8 @@ constructor(
 
     fun cues(track: Track) = repo.cues(track.id)
 
+    suspend fun chapters(track: Track) = repo.chapters(track)
+
     suspend fun addCue(track: Track, position: Long, color: Int) =
         repo.addCue(HotCue(trackId = track.id, position = position, color = color))
 

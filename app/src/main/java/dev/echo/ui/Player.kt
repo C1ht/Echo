@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
@@ -372,6 +373,7 @@ fun SeekBar(t: Track) {
     }
     val vm = VM.current
     val cues by remember(t.id) { vm.cues(t) }.collectAsStateWithLifecycle(emptyList())
+    val chapters by produceState(emptyList<Chapter>(), t.id, t.stamp) { value = vm.chapters(t) }
     // A long press opens the marker menu instead of seeking where the finger landed.
     var held by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<Long?>(null) }
@@ -385,7 +387,8 @@ fun SeekBar(t: Track) {
             { drag = it },
             {
                 drag?.let {
-                    val target = it.toLong()
+                    // A tap close to a chapter tick lands exactly on the chapter start.
+                    val target = snapToChapter(it.toLong(), chapters, now.duration)
                     if (held == null) {
                         if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS)
                             crumb = now.position
@@ -396,7 +399,8 @@ fun SeekBar(t: Track) {
                 drag = null
             },
             markers =
-                cues.map { Marker(it.position, Color(it.color)) } +
+                chapters.drop(1).map { Marker(it.start, Ink.copy(.75f), chapter = true) } +
+                    cues.map { Marker(it.position, Color(it.color)) } +
                     listOfNotNull(now.loop?.start, now.loop?.end).map { Marker(it, Ink) },
             hold = { at ->
                 held = at
@@ -480,6 +484,28 @@ fun SeekBar(t: Track) {
             )
         Label("−" + clock(now.duration - position))
     }
+    val current = chapters.lastOrNull { it.start <= position }
+    if (current != null) {
+        val nav = Nav.current
+        val number = chapters.indexOf(current) + 1
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(top = 4.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Show chapters") { nav.sheet = "Chapters" }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.size(18.dp), tint = Accent)
+            Text(
+                "Chapter $number of ${chapters.size} · ${current.title}",
+                Modifier.padding(start = 8.dp).weight(1f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
     if (cues.isNotEmpty())
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
@@ -509,6 +535,14 @@ fun SeekBar(t: Track) {
                 }
             }
         }
+}
+
+/** Taps within 1.5 % of the bar from a chapter start snap to it, so ticks act as targets. */
+fun snapToChapter(target: Long, chapters: List<Chapter>, duration: Long): Long {
+    val reach = duration * 15 / 1000
+    return chapters.minByOrNull { kotlin.math.abs(it.start - target) }
+        ?.start
+        ?.takeIf { kotlin.math.abs(it - target) <= reach } ?: target
 }
 
 /** Hot cue colors, used in order as cues are added. */
