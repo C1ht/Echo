@@ -55,7 +55,13 @@ fun SmartMixes() {
             )
         }
         Spacer(Modifier.height(7.dp))
+        // A mix that appears ahead of the first visible card would otherwise leave the row
+        // scrolled past it, since LazyRow keeps the first visible key in place.
+        val row = rememberLazyListState()
+        val titles = mixes.map { it.title }
+        LaunchedEffect(titles) { if (row.firstVisibleItemIndex <= 1) row.scrollToItem(0) }
         LazyRow(
+            state = row,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

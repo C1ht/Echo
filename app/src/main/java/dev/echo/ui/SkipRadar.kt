@@ -122,11 +122,12 @@ fun SkipRadarScreen(close: () -> Unit) {
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize()) {
         Top(SKIP_RADAR, close)
-        Label(
+        Text(
             "Songs you skipped in their first ${EARLY_SECONDS} seconds. " +
                 "Swipe right to keep a song, or left to delete the file.",
             Modifier.padding(horizontal = 20.dp),
-            size = 14,
+            color = Dim,
+            fontSize = 14.sp,
         )
         if (list.isEmpty()) {
             Empty("Nothing on the radar. Songs you skip early show up here.")
