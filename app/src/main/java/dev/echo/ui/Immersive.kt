@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
@@ -126,10 +127,31 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
     val haptic = LocalHapticFeedback.current
     val double = p[Keys.doubleTap] ?: "Favorite"
     val hold = p[Keys.hold] ?: "Queue"
-    val style = p[Keys.coverShape] ?: "Rounded"
+    val edges = p[Keys.edgeSeek] != false
+    val style = if (p.playerStyle() == "Turntable") "Vinyl" else p[Keys.coverShape] ?: "Rounded"
     val animated = p.motionEnabled()
     val playing = LocalPlaying.current
     var burst by remember(t.id) { mutableIntStateOf(0) }
+    // Seek feedback for double taps on the left or right edge: negative = back, positive = forward.
+    var seekNote by remember(t.id) { mutableIntStateOf(0) }
+    var seekPulse by remember(t.id) { mutableIntStateOf(0) }
+    val seekAlpha = remember(t.id) { Animatable(0f) }
+    LaunchedEffect(seekPulse) {
+        if (seekPulse > 0) {
+            seekAlpha.snapTo(1f)
+            delay(520)
+            seekAlpha.animateTo(0f, tween(220))
+        }
+    }
+    val seek by
+        rememberUpdatedState<(Int) -> Unit> { seconds ->
+            val now = vm.audio.state.value
+            val total = (seekNote.takeIf { it * seconds > 0 && seekAlpha.value > 0f } ?: 0) + seconds
+            vm.audio.seek((now.position + seconds * 1000L).coerceIn(0, now.duration.coerceAtLeast(0)))
+            if (p[Keys.haptic] != false) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            seekNote = total
+            seekPulse++
+        }
     val heart = remember(t.id) { Animatable(0f) }
     LaunchedEffect(burst) {
         if (burst > 0 && animated) {
@@ -156,12 +178,18 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
             }
         }
     Box(
-        modifier.pointerInput(t.id, double, hold) {
+        modifier.pointerInput(t.id, double, hold, edges) {
             detectTapGestures(
                 onDoubleTap =
-                    if (double == "Off") null
+                    if (double == "Off" && !edges) null
                     else {
-                        { action(double) }
+                        { point ->
+                            when {
+                                edges && point.x < size.width * .3f -> seek(-10)
+                                edges && point.x > size.width * .7f -> seek(10)
+                                double != "Off" -> action(double)
+                            }
+                        }
                     },
                 onLongPress =
                     if (hold == "Off") null
@@ -186,6 +214,7 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
         ) { track ->
             AlbumFace(track, Modifier.fillMaxSize(), style, radius, playing && animated)
         }
+        if (p.playerStyle() == "Turntable") Tonearm(playing, Modifier.matchParentSize())
         if (burst > 0 && animated)
             Icon(
                 if (t.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -197,6 +226,61 @@ fun PlayerCover(t: Track, modifier: Modifier, radius: Int) {
                 },
                 tint = Color.White,
             )
+        if (seekNote != 0 && seekAlpha.value > 0f)
+            Text(
+                (if (seekNote < 0) "−" else "+") + "${abs(seekNote)} s",
+                Modifier.align(if (seekNote < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 18.dp)
+                    .graphicsLayer { alpha = seekAlpha.value }
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(.55f))
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                color = Color.White,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                fontSize = 17.sp,
+            )
+    }
+}
+
+/** A tonearm that rests on the record while playing and swings off it when paused. */
+@Composable
+fun Tonearm(playing: Boolean, modifier: Modifier) {
+    val animated = Pref.current.motionEnabled()
+    val angle by
+        animateFloatAsState(
+            if (playing) 0f else -24f,
+            if (animated) spring(.62f, 120f) else snap(),
+            label = "Tonearm",
+        )
+    val metal = Color(0xffd9dde0)
+    val shade = Color(0xff7d8489)
+    Canvas(
+        modifier.graphicsLayer {
+            transformOrigin = TransformOrigin(.82f, .1f)
+            rotationZ = angle
+        }
+    ) {
+        val pivot = Offset(size.width * .82f, size.height * .1f)
+        val elbow = Offset(size.width * .80f, size.height * .64f)
+        val head = Offset(size.width * .62f, size.height * .84f)
+        drawCircle(Color.Black.copy(.35f), size.width * .095f, pivot + Offset(3f, 6f))
+        drawCircle(shade, size.width * .09f, pivot)
+        drawCircle(metal, size.width * .055f, pivot)
+        val arm = Path().apply {
+            moveTo(pivot.x, pivot.y)
+            lineTo(elbow.x, elbow.y)
+            lineTo(head.x, head.y)
+        }
+        drawPath(arm, Color.Black.copy(.35f), style = Stroke(size.width * .032f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(arm, metal, style = Stroke(size.width * .022f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        rotate(38f, head) {
+            drawRoundRect(
+                shade,
+                Offset(head.x - size.width * .045f, head.y - size.width * .02f),
+                Size(size.width * .09f, size.width * .12f),
+                CornerRadius(size.width * .015f),
+            )
+        }
     }
 }
 

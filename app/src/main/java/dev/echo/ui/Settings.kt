@@ -236,6 +236,17 @@ fun SettingsScreen() {
                             }
                         }
 
+                        Section("Artwork")
+                        Toggle("Blurred letterbox for wide artwork", Keys.letterbox)
+                        Text(
+                            "Shows wide covers, such as video thumbnails, in full over a blurred fill instead of cropping them to a square.",
+                            color = Dim,
+                            fontSize = 14.sp,
+                        )
+
+                        Section("App icon")
+                        AppIconPicker()
+
                         Section("Motion")
                         Toggle("Reduce motion", Keys.reduceMotion)
                         Text(
@@ -247,7 +258,7 @@ fun SettingsScreen() {
                     "Player" -> {
                         Section("Now Playing layout")
                         Choices(
-                            listOf("Expressive", "Liquid Glass", "SoundCloud", "Classic"),
+                            listOf("Expressive", "Liquid Glass", "SoundCloud", "Turntable", "Classic"),
                             prefs.playerStyle(),
                         ) {
                             vm.set(Keys.style, it)
@@ -258,6 +269,7 @@ fun SettingsScreen() {
                                 "Expressive" -> "Rounded cover · animated wave"
                                 "Liquid Glass" -> "Always blurred · translucent controls"
                                 "SoundCloud" -> "Audio waveform · drag to seek"
+                                "Turntable" -> "Spinning record · tonearm lifts when paused"
                                 else -> "Classic Material 3 · straight seek bar"
                             },
                             Modifier.padding(top = 6.dp, bottom = 16.dp),
@@ -492,6 +504,7 @@ fun Choices(options: List<String>, selected: String, set: (String) -> Unit) {
                                 "Expressive" -> "Material 3 Expressive"
                                 "Liquid Glass" -> "Liquid Glass"
                                 "SoundCloud" -> "Waveform scrubber"
+                                "Turntable" -> "Vinyl turntable"
                                 "Classic" -> "Classic"
                                 else -> value
                             },

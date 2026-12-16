@@ -44,6 +44,9 @@ object Keys {
     val dense = booleanPreferencesKey("dense")
     val fadeIn = intPreferencesKey("fadeInMs")
     val resumeBack = intPreferencesKey("resumeBack")
+    val letterbox = booleanPreferencesKey("letterbox")
+    val edgeSeek = booleanPreferencesKey("edgeSeek")
+    val appIcon = stringPreferencesKey("appIcon")
 
     val theme = stringPreferencesKey("theme")
     val style = stringPreferencesKey("playerStyle")

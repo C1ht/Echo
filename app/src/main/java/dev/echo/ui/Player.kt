@@ -208,6 +208,7 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
             "Expressive" -> .43f
             "SoundCloud" -> .32f
             "Liquid Glass" -> .37f
+            "Turntable" -> .41f
             else -> .395f
         }
     val nav = Nav.current
@@ -279,23 +280,28 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    PlayerCover(
-                        t,
-                        Modifier.padding(vertical = 12.dp)
-                            .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
-                            .then(motion.art)
-                            .shadow(
-                                15.dp,
-                                when (Pref.current[Keys.coverShape]) {
-                                    "Vinyl" -> CircleShape
-                                    "Square" -> RoundedCornerShape(4.dp)
-                                    else -> RoundedCornerShape(radius.dp)
-                                },
-                            )
-                            .skipGesture(audio)
-                            .then(drag),
-                        radius,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        PlayerCover(
+                            t,
+                            Modifier.padding(vertical = 12.dp)
+                                .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
+                                .then(motion.art)
+                                .shadow(
+                                    15.dp,
+                                    when {
+                                        style == "Turntable" -> CircleShape
+                                        Pref.current[Keys.coverShape] == "Vinyl" -> CircleShape
+                                        Pref.current[Keys.coverShape] == "Square" -> RoundedCornerShape(4.dp)
+                                        else -> RoundedCornerShape(radius.dp)
+                                    },
+                                    // The tonearm reaches past the record, which clips itself.
+                                    clip = style != "Turntable",
+                                )
+                                .skipGesture(audio)
+                                .then(drag),
+                            radius,
+                        )
+                    }
                     if (Pref.current[Keys.showQuality] != false)
                         Label(
                             t.quality(),
@@ -571,7 +577,7 @@ fun LyricsScreen(t: Track) {
                 }
             if (lines.isEmpty()) Empty("No lyrics for this track.")
             LazyColumn(
-                Modifier.weight(1f),
+                Modifier.weight(1f).fadingEdges(top = 56.dp, bottom = 120.dp),
                 state = list,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
             ) {

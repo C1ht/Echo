@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,14 +108,48 @@ fun Art(
                     .build()
             }
         }
+    val letterbox = Pref.current[Keys.letterbox] == true
+    // Width / height of the loaded image, so wide artwork such as video thumbnails can be framed.
+    var ratio by remember(model) { mutableFloatStateOf(1f) }
+    val wide = letterbox && (ratio > 1.15f || ratio < .87f)
     Box(modifier.clip(RoundedCornerShape(round.dp))) {
         SleeveArt(
             key,
             kind ?: if (t?.podcast == true) "Episodes" else "Albums",
             Modifier.matchParentSize(),
         )
-        if (request != null)
-            AsyncImage(request, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        if (request != null) {
+            if (wide) {
+                // A tiny decode stretched to fill reads as a blur on every Android version;
+                // Modifier.blur only smooths it further on Android 12 and later.
+                val fill =
+                    remember(model, context) {
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .size(24)
+                            .memoryCacheKey("$model:fill")
+                            .build()
+                    }
+                AsyncImage(
+                    fill,
+                    null,
+                    Modifier.matchParentSize().scale(1.2f).blur(16.dp),
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Low,
+                )
+                Box(Modifier.matchParentSize().background(Color.Black.copy(.32f)))
+            }
+            AsyncImage(
+                request,
+                null,
+                Modifier.matchParentSize(),
+                contentScale = if (wide) ContentScale.Fit else ContentScale.Crop,
+                onSuccess = {
+                    val size = it.painter.intrinsicSize
+                    if (size.isSpecified && size.height > 0f) ratio = size.width / size.height
+                },
+            )
+        }
     }
 }
 

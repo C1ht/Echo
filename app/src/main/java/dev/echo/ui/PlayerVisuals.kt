@@ -63,10 +63,12 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
             expressive && !compact -> 60
             else -> 48
         }
+    // The main button is a squircle while paused and relaxes into a circle (or pill) while playing.
+    val playing = primary && label == "Pause"
     val radius by
         animateDpAsState(
-            if (expressive && primary && label == "Pause") 22.dp else 48.dp,
-            spring(.68f, 430f),
+            if (!primary) 48.dp else if (playing) 34.dp else 21.dp,
+            spring(dampingRatio = .65f, stiffness = 400f),
             label = "Play shape",
         )
     val shape = RoundedCornerShape(radius)

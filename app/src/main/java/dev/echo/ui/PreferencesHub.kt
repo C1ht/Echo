@@ -218,6 +218,7 @@ fun PlayerPreferences() {
     Choices(listOf("Queue", "Track options", "Audio", "Off"), p[Keys.hold] ?: "Queue") {
         vm.set(Keys.hold, it)
     }
+    Toggle("Double tap edges to skip 10 seconds", Keys.edgeSeek, true)
     Toggle("Swipe to change tracks", Keys.skipSwipe, true)
     Toggle("Haptic feedback", Keys.haptic, true)
     Section("Track information")
