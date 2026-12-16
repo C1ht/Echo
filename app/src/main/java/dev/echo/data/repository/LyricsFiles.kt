@@ -40,11 +40,20 @@ constructor(
             .decode(ByteBuffer.wrap(bytes(uri)))
             .toString()
 
-    private fun write(uri: Uri, text: String) {
-        val data = text.toByteArray()
+    private fun put(uri: Uri, data: ByteArray) {
         if (uri.scheme == "file") File(requireNotNull(uri.path)).writeBytes(data)
         else requireNotNull(cr.openOutputStream(uri, "wt")).use { it.write(data) }
         check(bytes(uri).contentEquals(data)) { "The .lrc file did not save" }
+    }
+
+    // Writing truncates in place, so a failed write puts the original bytes back.
+    private fun write(uri: Uri, text: String, original: ByteArray? = null) {
+        try {
+            put(uri, text.toByteArray())
+        } catch (e: Exception) {
+            if (original != null) runCatching { put(uri, original) }
+            throw e
+        }
     }
 
     /**
@@ -60,8 +69,9 @@ constructor(
                 val written =
                     sidecar != null &&
                         runCatching {
+                                val original = bytes(sidecar)
                                 val text = Lrc.shift(read(sidecar), total)
-                                write(sidecar, text)
+                                write(sidecar, text, original)
                                 dao.storeLyrics(Lyrics(t.id, text, 0))
                             }
                             .isSuccess
@@ -72,7 +82,7 @@ constructor(
 
     /**
      * Saves [text] as the track's .lrc: its sidecar when there is one, otherwise a new file next
-     * to the audio. Returns false when neither can be written.
+     * to the audio. Returns false when that file can't be written.
      */
     suspend fun save(t: Track, text: String): Boolean {
         val created =
@@ -80,8 +90,10 @@ constructor(
                 lock.withLock {
                     val sidecar = t.sidecar?.let(Uri::parse)
                     val created =
-                        if (sidecar != null && runCatching { write(sidecar, text) }.isSuccess)
-                            false
+                        if (sidecar != null)
+                            runCatching { write(sidecar, text, bytes(sidecar)) }
+                                .map { false }
+                                .getOrElse { return@withContext null }
                         else if (create(t, text) != null) true
                         else return@withContext null
                     dao.storeLyrics(Lyrics(t.id, text, 0))

@@ -102,8 +102,10 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun heart(track: Track) = run { library.favorite(track) }
 
+    private val readOnlyLyrics = mutableSetOf<String>()
+
     fun shift(t: Track, delta: Long) = run {
-        if (!library.shift(t, delta) && t.sidecar != null)
+        if (!library.shift(t, delta) && t.sidecar != null && readOnlyLyrics.add(t.id))
             messages.emit("Can't write the .lrc file. Offset kept in Echo.")
     }
 

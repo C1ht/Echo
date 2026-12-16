@@ -94,5 +94,15 @@ class LyricsTest {
         assertEquals(1300L, Lrc.extrapolate(1000, 0, 300, playing = true))
         assertEquals(1400L, Lrc.extrapolate(1000, 0, 5000, playing = true))
         assertEquals(1000L, Lrc.extrapolate(1000, 500, 300, playing = true))
+        assertEquals(1150L, Lrc.extrapolate(1000, 0, 300, playing = true, rate = .5f))
+    }
+
+    @Test
+    fun rateFromUpdates() {
+        assertEquals(1f, Lrc.rate(1000, 1180, 180), .01f)
+        assertEquals(.5f, Lrc.rate(1000, 1090, 180), .01f)
+        assertEquals(1f, Lrc.rate(1000, 1500, 20), 0f)
+        assertEquals(.75f, Lrc.rate(1000, 60000, 180, fallback = .75f), 0f)
+        assertEquals(1f, Lrc.rate(5000, 1000, 180), 0f)
     }
 }

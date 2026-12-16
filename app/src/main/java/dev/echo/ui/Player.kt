@@ -698,8 +698,9 @@ fun LyricsScreen(t: Track) {
     LaunchedEffect(scrolling) { if (scrolling) following = false }
     var selecting by remember(t.id) { mutableStateOf(false) }
     val chosen = remember(t.id, lines) { mutableStateListOf<Int>() }
-    var editing by remember(t.id) { mutableStateOf(false) }
-    var card by remember(t.id) { mutableStateOf<String?>(null) }
+    // The editor and card studio keep the track they opened with, even if the song changes.
+    var editing by remember { mutableStateOf<Track?>(null) }
+    var card by remember { mutableStateOf<Pair<Track, String>?>(null) }
     val smooth = smoothPosition(now)
     BackHandler { if (selecting) selecting = false else nav.lyrics = false }
     LaunchedEffect(active, t.id, selecting, following) {
@@ -719,13 +720,13 @@ fun LyricsScreen(t: Track) {
                         TextButton(
                             enabled = chosen.isNotEmpty(),
                             onClick = {
-                                card = chosen.sorted().joinToString("\n") { lines[it].text }
+                                card = t to chosen.sorted().joinToString("\n") { lines[it].text }
                             },
                         ) {
                             Text("Create card · " + chosen.size)
                         }
                     } else {
-                        Btn(Icons.Rounded.Edit, "Edit lyrics") { editing = true }
+                        Btn(Icons.Rounded.Edit, "Edit lyrics") { editing = t }
                         if (lines.isNotEmpty())
                             Btn(Icons.Rounded.Share, "Share lyric card") {
                                 chosen.clear()
@@ -754,7 +755,7 @@ fun LyricsScreen(t: Track) {
                 if (lines.isEmpty()) {
                     Empty("No lyrics for this track.")
                     FilledTonalButton(
-                        onClick = { editing = true },
+                        onClick = { editing = t },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Text("Add lyrics")
@@ -841,7 +842,7 @@ fun LyricsScreen(t: Track) {
                 }
             }
         }
-        if (editing) LyricsEditor(t) { editing = false }
-        card?.let { quote -> CardStudio(t, quote) { card = null } }
+        editing?.let { LyricsEditor(it) { editing = null } }
+        card?.let { (track, quote) -> CardStudio(track, quote) { card = null } }
     }
 }

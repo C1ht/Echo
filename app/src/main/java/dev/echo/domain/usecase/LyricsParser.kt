@@ -114,14 +114,27 @@ object Lrc {
 
     /**
      * Estimates the playback position between player updates, which arrive every few hundred ms.
-     * The guess never runs more than [limit] ms past the last update.
+     * [rate] is media ms per real ms. The guess never runs more than [limit] real ms past the last
+     * update.
      */
     fun extrapolate(
         position: Long,
         updatedAt: Long,
         now: Long,
         playing: Boolean,
+        rate: Float = 1f,
         limit: Long = 400,
     ) =
-        if (!playing) position else position + (now - updatedAt).coerceIn(0, limit)
+        if (!playing) position
+        else position + ((now - updatedAt).coerceIn(0, limit) * rate).toLong()
+
+    /**
+     * Playback rate seen between two updates, or [fallback] when the gap is too short or the jump
+     * looks like a seek.
+     */
+    fun rate(from: Long, to: Long, elapsed: Long, fallback: Float = 1f): Float {
+        if (elapsed < 60) return fallback
+        val r = (to - from).toFloat() / elapsed
+        return if (r in .2f..4.5f) r else fallback
+    }
 }

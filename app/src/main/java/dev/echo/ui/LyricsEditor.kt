@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import androidx.activity.compose.*
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,14 +40,26 @@ import dev.echo.playback.Now
 @Composable
 fun smoothPosition(now: Now): State<Long> {
     val position = remember { mutableLongStateOf(now.position) }
+    // The last update and the rate seen between updates, which follows the playback speed.
+    val last = remember { longArrayOf(now.position, SystemClock.uptimeMillis()) }
+    val rate = remember { floatArrayOf(1f) }
     LaunchedEffect(now.position, now.playing) {
         val updated = SystemClock.uptimeMillis()
+        if (now.playing) rate[0] = Lrc.rate(last[0], now.position, updated - last[1], rate[0])
+        last[0] = now.position
+        last[1] = updated
         position.longValue = now.position
         if (now.playing)
             while (true) {
-                withFrameMillis {
+                withInfiniteAnimationFrameMillis {
                     position.longValue =
-                        Lrc.extrapolate(now.position, updated, SystemClock.uptimeMillis(), true)
+                        Lrc.extrapolate(
+                            now.position,
+                            updated,
+                            SystemClock.uptimeMillis(),
+                            true,
+                            rate[0],
+                        )
                 }
             }
     }
@@ -60,7 +74,10 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     val vm = VM.current
     val context = LocalContext.current
     val stored = DB.current.lyrics[t.id]
-    val existing = remember(t.id) { LyricsParser.parse(stored?.text.orEmpty()) }
+    val existing =
+        remember(t.id) {
+            LyricsParser.parse(stored?.text.orEmpty()).filter { it.text.isNotBlank() }
+        }
     val offset = stored?.offset ?: 0
     var text by
         rememberSaveable(t.id) { mutableStateOf(existing.joinToString("\n") { it.text }) }
@@ -87,9 +104,11 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     var error by remember { mutableStateOf("") }
     val now by vm.audio.state.collectAsStateWithLifecycle()
     val position by smoothPosition(now)
+    // The position only belongs to this track while it is the one playing.
+    val here = now.id == t.id
     val list = rememberLazyListState()
 
-    val lrc = Lrc.build(times.zip(lines))
+    fun lrc() = Lrc.build(times.zip(lines))
     val complete = times.all { it != null } || times.all { it == null }
 
     var consent by remember { mutableStateOf<IntentSender?>(null) }
@@ -101,6 +120,7 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
         busy = true
         vm.run {
             try {
+                val lrc = lrc()
                 val original = vm.tags.read(t)
                 vm.tags.save(t, original, original + ("LYRICS" to lrc), null)
                 vm.storeLyrics(t, lrc)
@@ -117,7 +137,10 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     val request =
         rememberLauncherForActivityResult(StartIntentSenderForResult()) {
             if (it.resultCode == android.app.Activity.RESULT_OK) writeTag()
-            else error = "Write access declined"
+            else {
+                busy = false
+                error = "Write access declined"
+            }
         }
     LaunchedEffect(consent) {
         consent?.let {
@@ -125,28 +148,42 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
             consent = null
         }
     }
-    fun tagFallback() {
+    // Returns true when it hands off to the tag writer, which clears busy itself.
+    fun tagFallback(): Boolean {
         val uri = Uri.parse(t.uri)
         when {
+            // The scanner prefers the .lrc file, so a tag would stay hidden behind it.
+            t.sidecar != null ->
+                error =
+                    "The .lrc file for this track is read-only. Grant folder access in " +
+                        "Settings, Local library."
             t.path.substringAfterLast('.').lowercase() !in taggable ->
                 error =
                     "Echo can't write a .lrc file in this folder, and this format has no " +
                         "writable lyrics tag. Grant folder access in Settings, Local library."
-            uri.authority == "media" && Build.VERSION.SDK_INT >= 30 ->
+            uri.authority == "media" && Build.VERSION.SDK_INT >= 30 -> {
                 consent =
                     MediaStore.createWriteRequest(context.contentResolver, listOf(uri))
                         .intentSender
-            else -> writeTag()
+                return true
+            }
+            else -> {
+                writeTag()
+                return true
+            }
         }
+        return false
     }
     fun save() {
         busy = true
         error = ""
         vm.run {
+            var handedOff = false
             try {
-                if (vm.saveLyrics(t, lrc)) done("Saved as a .lrc file") else tagFallback()
+                if (vm.saveLyrics(t, lrc())) done("Saved as a .lrc file")
+                else handedOff = tagFallback()
             } finally {
-                busy = false
+                if (!handedOff) busy = false
             }
         }
     }
@@ -167,7 +204,8 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     }
     BackHandler(onBack = ::back)
     val target =
-        if (preview) times.indices.lastOrNull { (times[it] ?: Long.MAX_VALUE) <= position } ?: -1
+        if (preview && here)
+            times.indices.lastOrNull { (times[it] ?: Long.MAX_VALUE) <= position } ?: -1
         else cursor
     LaunchedEffect(target, syncing) {
         if (syncing && target in lines.indices)
@@ -175,7 +213,10 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) {}
+            .systemBarsPadding()
     ) {
         Top(if (syncing) "Sync lyrics" else "Edit lyrics", ::back) {
             if (syncing)
@@ -210,20 +251,22 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Btn(Icons.Rounded.Replay5, "Back 5 seconds") { vm.audio.seek(position - 5000) }
+                Btn(Icons.Rounded.Replay5, "Back 5 seconds") {
+                    if (here) vm.audio.seek(position - 5000)
+                }
                 Btn(
-                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (now.playing && here) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     "Play or pause",
                 ) {
-                    vm.audio.toggle()
+                    if (here) vm.audio.toggle()
                 }
                 Text(
-                    Lrc.stamp(position),
+                    if (here) Lrc.stamp(position) else "Play this song to stamp lines",
                     Modifier.weight(1f),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontSize = if (here) 18.sp else 14.sp,
                 )
-                FilterChip(preview, { preview = !preview }, { Text("Preview") })
+                FilterChip(preview, { preview = !preview }, { Text("Preview") }, enabled = here)
             }
             LazyColumn(
                 Modifier.weight(1f),
@@ -274,7 +317,7 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
                                     Text("+0.1s")
                                 }
                                 TextButton(
-                                    enabled = time != null,
+                                    enabled = time != null && here,
                                     onClick = { vm.audio.seek(time!! - 1500) },
                                 ) {
                                     Text("Play")
@@ -312,7 +355,7 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
                     Text("Undo")
                 }
                 Button(
-                    enabled = cursor in lines.indices,
+                    enabled = here && cursor in lines.indices,
                     onClick = {
                         times[cursor] = position
                         cursor++
