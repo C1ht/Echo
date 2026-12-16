@@ -1,0 +1,8 @@
+Remember the lyric but forgot the song?
+
+Search the lyrics saved on your phone, tap the line, and Echo takes you straight to it. Then jump back into your podcast at the exact spot you left off, with your favorite speed already set.
+
+Echo plays your music, podcasts, and audiobooks offline. No account. No Internet permission. Just the files you choose.
+
+Try the Android 8.0+ debug build
+https://github.com/xyroxxXD/Echo

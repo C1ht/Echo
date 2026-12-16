@@ -1,55 +1,69 @@
-# Echo
+<p align="center">
+  <img src="docs/media/echo.svg" alt="Echo — Music and podcasts, offline. Android 8.0 and up." width="100%">
+</p>
 
-Echo is a local music and podcast player for Android 8.0 and newer. The app has no Internet permission. Room stores the library and playback state in the app sandbox. Preferences live in DataStore. No accounts or streaming services are involved.
+<p align="center">
+  <strong>Remember one line from a song? That’s enough.</strong><br>
+  Search your saved lyrics, tap the line, and hear it again.<br>
+  Switch back to your podcast and pick up right where you left off.
+</p>
 
-## Build and run
+<p align="center">
+  <a href="https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk"><img src="docs/media/download.svg" width="260" alt="Download Echo APK"></a><br>
+  <sub>Version 1.0 · Android 8.0+ · 28.8 MiB · Debug build for testing</sub>
+</p>
 
-Use JDK 17, Android SDK Platform 35, Build Tools 34.0.0 and platform-tools. Set ANDROID_HOME or specify sdk.dir in local.properties. The checked-in Gradle 8.10.2 wrapper resolves build plugins and app libraries from Google Maven and Maven Central. Open this directory in Android Studio or run the following commands.
+<p align="center">
+  <a href="#get-started">Get started</a> &nbsp; · &nbsp;
+  <a href="docs/media/home.png">See the app</a> &nbsp; · &nbsp;
+  <a href="GUIDE.md">Player guide</a> &nbsp; · &nbsp;
+  <a href="GUIDE.md#build-and-run">Build from source</a>
+</p>
 
-```sh
-./gradlew assembleDebug testDebugUnitTest
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+## Your collection, on your phone
+
+Echo plays music, podcasts, and audiobooks from the folders you choose. It works in airplane mode, requires no account, and doesn’t request Android’s Internet permission.
+
+| When you want to… | Try this in Echo |
+| --- | --- |
+| **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
+| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it, or adjust the sync in half-second steps. |
+| **Catch up on a show** | Set a speed for each podcast folder, skip silence, and let Echo queue the next unplayed episode. |
+| **Fall asleep to a book** | Set a timer or stop at the end of the current file. The volume fades over the final ten seconds. |
+| **Tidy up your collection** | Fix tags, replace cover art, and bring your M3U or M3U8 playlists along. |
+
+**Audio formats** &nbsp; FLAC · MP3 · M4A · AAC · Opus · Ogg Vorbis · WAV · ALAC
+
+## Get started
+
+1. [Download the debug APK](https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk) on your Android device and open it to install. This is a development build.
+2. Open Echo and tap **Allow device audio**, or choose **Set up library → Add folder** to pick individual folders.
+3. Mark spoken-word folders as **Podcasts / Audiobooks**. For synced lyrics, place `Song.lrc` beside `Song.flac` and grant access to that folder.
+
+<details>
+<summary>Preview the first launch</summary>
+
+<p align="center">
+  <img src="docs/media/home.png" width="288" alt="Echo Home with All, Music, and Podcasts filters and buttons to set up the library or allow device audio.">
+</p>
+
+</details>
+
+<details>
+<summary>Verify the download</summary>
+
+The SHA-256 checksum for the version 1.0 debug APK is
+
+```text
+2c3c1ecd8c3d12d117429847cc17163681bcbf5c31f83a95739a587216d7a8d7
 ```
 
-The debug build uses Android's development signing key. Keep a separate private signing key for distribution. Review the decoder license below before redistributing binaries.
+</details>
 
-## Library setup
+## Build and contribute
 
-1. Use **Allow device audio** for audio indexed by MediaStore. On Android 13 and later this requests READ_MEDIA_AUDIO. Earlier versions request READ_EXTERNAL_STORAGE.
-2. In **Settings**, use **Add folder** to grant access to local folders. This is especially important for .lrc files, external covers, editing files on removable storage and audio missing from MediaStore. A system picker can offer read-only providers.
-3. Set a folder to Auto, Music, Podcasts / Audiobooks, or Exclude. The most specific rule wins. Enable **Only include selected folders** for a whitelist. Auto checks folder names and a duration threshold of 20 minutes.
-4. App startup and content changes while the library observer is running trigger incremental scans when automatic scanning is enabled. **Rescan library** checks source and sidecar timestamps. Unavailable entries keep their play counts, playlists and resume data. Moving a file to a new path gives it a new identity.
-5. The Home feed uses only actual library data. Sections appear as matching content becomes available. Tap an item to play or open it, or long-press for options.
+Echo uses Kotlin, Jetpack Compose, Room, and Media3. The [developer guide](GUIDE.md#build-and-run) covers the Android toolchain, project structure, tests, and [decoder licensing](GUIDE.md#decoder-license).
 
-## Controls
+[Report a bug](https://github.com/xyroxxXD/Echo/issues/new) with your Android version, audio format, and steps to reproduce it. Please leave private file paths and personal recordings out of public reports.
 
-- Swipe the mini-player or artwork sideways to change tracks. Tap the mini-player or swipe up to expand. Drag the top of the player down to minimize.
-- Open the queue below the transport controls. Drag the handle to reorder, swipe a row to remove, or tap a row to play. Long-press tracks or album tiles for Play next and Add to queue.
-- Playing an episode queues the remaining unplayed episodes in the same folder in filename order, wrapping to earlier unplayed episodes. Speed is stored by folder. Playback that reaches 95% marks a show episode complete.
-- The lyric view uses the matching .lrc file before embedded text. Positive offsets delay highlighting. Tap timed lines to seek. Sidecars continue to override embedded edits.
-- In Library → Playlists, the open-file icon imports UTF-8 M3U/M3U8 playlists. Unmatched entries are reported. Export through a playlist's options. Relative export uses the local directory of a document selected through Android's external storage provider. Other providers may expose only opaque identifiers, so Echo falls back to absolute paths.
-- Long-press an album and choose **Edit album tracks** to select a track. The editor rewrites MP3 ID3v2.3/2.4, FLAC, Ogg Vorbis and Opus. Other formats are read-only. Extended or unsynchronized ID3 tags and unusual multiplexed or chained Ogg layouts can be refused. Album art is converted to JPEG up to 1600 px. Editing needs free space for the original and a working copy. Keep independent backups. Android document providers cannot guarantee atomic writes across crashes or power loss.
-
-## Code map
-
-- `data/local` contains the Room schema, folder scanner, binary tag codecs, settings and Coil artwork fetcher.
-- `data/repository` provides library flows, tag transactions, playlist I/O and the playback interface.
-- `domain/usecase` handles browsing, search, lyrics, library mutations and queue selection.
-- `playback` owns the Media3 library service, Android Auto callbacks, audio effects, crossfading and transport state.
-- `viewmodel`, `ui` and `widget` contain the activity state, Material 3 screens and Glance widget.
-
-## Verification
-
-Run `scripts/verify-tags.sh` with FFmpeg and FFprobe installed for generated audio fixtures and decoded SHA-256 comparisons. It exercises MP3, Vorbis, Opus and FLAC edits as well as ALAC and WAV format parsing. The regular unit test task includes Robolectric Android 15 tests. The first run downloads the instrumented Android platform from Maven Central.
-
-Before a release, check the following on target devices.
-
-- Deny and grant library permission, connect removable storage, select nested folder rules, change a sidecar, edit a backed-up track and validate it with a second player.
-- Listen across adjacent album tracks and unrelated tracks, change audio routes during overlap, try EQ with the device's supported effects, and check media volume and sleep fade behavior.
-- Pause an episode and restart the app. Check the saved time, speed, completion, queue order and lock-screen controls.
-- Verify wired and Bluetooth clicks, noisy route disconnection, foreground notifications, widget updates after process death and Android Auto through a car or Desktop Head Unit.
-- Verify scrolling, gestures, large fonts, OLED mode and accessibility on small and large displays.
-
-## Decoder license
-
-The binary includes Jellyfin's **org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1** fallback for devices without suitable platform decoders, including ALAC. Its Maven publication specifies GNU GPL version 3. See [the upstream project](https://github.com/jellyfin/jellyfin-androidx-media) and [the included license](app/src/main/assets/GPL-3.txt). Distribution of a combined application may require GPL-compatible licensing, notices and provision of the complete corresponding source, including the decoder. Review these obligations before publishing. The project does not include release signing credentials.
+[Share Echo](docs/media/share.png) · [Short announcement](docs/announcement.txt)
