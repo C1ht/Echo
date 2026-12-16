@@ -101,14 +101,25 @@ constructor(
         refresh()
     }
 
+    // One watcher per process, started by the UI or the playback service, whichever comes first.
+    // It lives as long as the process, so downloads appear while either one is alive.
+    private val watcher = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val watching = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** Starts watching MediaStore and SAF folders for new or removed audio; safe to call often. */
+    fun observe() {
+        if (watching.compareAndSet(false, true)) watcher.launch { watch() }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-    suspend fun observe() {
+    private suspend fun watch() {
         combine(options.map { it[Keys.automatic] != false }.distinctUntilChanged(), rules) {
                 enabled,
                 folders ->
-                enabled to folders
+                enabled to folders.mapNotNull { it.tree?.takeIf { _ -> it.mode != Mode.EXCLUDE } }
             }
-            .flatMapLatest { (enabled, folders) ->
+            .distinctUntilChanged()
+            .flatMapLatest { (enabled, trees) ->
                 if (!enabled) emptyFlow()
                 else
                     callbackFlow<Unit> {
@@ -119,17 +130,33 @@ constructor(
                                 }
                             }
                         val cr = context.contentResolver
-                        (listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) +
-                                folders.mapNotNull { it.tree?.let(Uri::parse) })
-                            .forEach {
-                                runCatching { cr.registerContentObserver(it, true, observer) }
+                        runCatching {
+                            cr.registerContentObserver(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                true,
+                                observer,
+                            )
+                        }
+                        // Documents providers only report changes in folders with an open cursor.
+                        val cursors =
+                            withContext(Dispatchers.IO) {
+                                trees.flatMap {
+                                    runCatching { scanner.watch(Uri.parse(it), observer) }
+                                        .getOrDefault(emptyList())
+                                }
                             }
                         trySend(Unit)
-                        awaitClose { cr.unregisterContentObserver(observer) }
+                        awaitClose {
+                            cr.unregisterContentObserver(observer)
+                            cursors.forEach { runCatching { it.close() } }
+                        }
                     }
             }
-            .debounce(1300)
+            // Downloaders write, tag and rename a file in quick steps; wait for them to settle.
+            .debounce(WATCH_SETTLE_MS)
             .conflate()
-            .collect { refresh() }
+            .collect { runCatching { refresh() } }
     }
 }
+
+const val WATCH_SETTLE_MS = 3000L

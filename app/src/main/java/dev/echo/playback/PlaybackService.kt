@@ -290,6 +290,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         )
         session = builder.build()
         bridge.service = this
+        repository.observe()
         scope.launch {
             bridge.state
                 .map { it.id to it.playing }
