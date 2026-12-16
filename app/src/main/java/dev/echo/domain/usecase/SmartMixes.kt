@@ -10,10 +10,26 @@ val moods = listOf("Calm", "Steady", "Energetic")
 
 private fun Track.music() = !podcast && available
 
-/** Features that still describe the file on disk: rows for an older stamp count as missing. */
+/**
+ * Features that still describe the file on disk: rows for an older stamp count as missing. Energy
+ * is replaced by its rank among analyzed tracks (0 quietest, 1 loudest), so the cut-offs below
+ * adapt to how loudly a library is mastered. Undecodable files keep 0.
+ */
 fun List<TrackFeatures>.current(tracks: List<Track>): Map<String, TrackFeatures> {
     val stamps = tracks.associate { it.id to it.stamp }
-    return asSequence().filter { stamps[it.trackId] == it.stamp }.associateBy { it.trackId }
+    val fresh = filter { stamps[it.trackId] == it.stamp }
+    val levels = fresh.map { it.energy }.filter { it > 0f }.sorted()
+    return fresh.associate { f ->
+        f.trackId to if (f.energy > 0f) f.copy(energy = rank(levels, f.energy)) else f
+    }
+}
+
+/** Mid-rank of [value] in [sorted], scaled to 0..1. */
+private fun rank(sorted: List<Float>, value: Float): Float {
+    if (sorted.size < 2) return .5f
+    val below = sorted.count { it < value }
+    val equal = sorted.count { it == value }
+    return ((below + (equal - 1) / 2f) / (sorted.size - 1)).coerceIn(0f, 1f)
 }
 
 /** Percent of music tracks analyzed, or null when nothing is left to analyze. */
@@ -23,12 +39,12 @@ fun analysisProgress(tracks: List<Track>, features: Map<String, TrackFeatures>):
     return if (done == music.size) null else done * 100 / music.size
 }
 
-/** A rough mood from tempo and energy; null for files that could not be analyzed. */
+/** A rough mood from tempo and ranked energy; null for files that could not be analyzed. */
 fun mood(f: TrackFeatures): String? =
     when {
         f.bpm <= 0f && f.energy <= 0f -> null
-        f.energy >= .75f || f.bpm >= 130f && f.energy >= .5f -> "Energetic"
-        f.energy < .45f || f.bpm in 1f..95f && f.energy < .6f -> "Calm"
+        f.energy >= .7f || f.bpm >= 130f && f.energy >= .4f -> "Energetic"
+        f.energy < .35f || f.bpm in 1f..95f && f.energy < .5f -> "Calm"
         else -> "Steady"
     }
 
@@ -58,16 +74,16 @@ fun List<Track>.dailyPool(
         (moods.isEmpty() || features[t.id]?.let(::mood) in moods)
 }
 
-/** 130 BPM and up. Quiet tracks are left out, since a 65 BPM ballad can fold to 130. */
+/** 130 BPM and up. The quietest tracks are left out, since a 65 BPM ballad can fold to 130. */
 fun List<Track>.highEnergy(features: Map<String, TrackFeatures>, seed: Long, count: Int = 40) =
-    filter { t -> t.music() && features[t.id]?.let { it.bpm >= 130f && it.energy >= .5f } == true }
+    filter { t -> t.music() && features[t.id]?.let { it.bpm >= 130f && it.energy >= .4f } == true }
         .mix(seed, count = count)
 
-/** Under 95 BPM and low energy. */
+/** Under 95 BPM and in the quieter half of the library. */
 fun List<Track>.lateNight(features: Map<String, TrackFeatures>, seed: Long, count: Int = 40) =
     filter { t ->
             t.music() &&
-                features[t.id]?.let { it.bpm > 0f && it.bpm < 95f && it.energy < .6f } == true
+                features[t.id]?.let { it.bpm > 0f && it.bpm < 95f && it.energy < .5f } == true
         }
         .mix(seed, count = count)
 

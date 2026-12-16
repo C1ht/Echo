@@ -204,6 +204,8 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
                     }
                     codec?.releaseOutputBuffer(i, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    // Stop at the window's end even if timestamp rounding left it a frame short.
+                    if (info.presentationTimeUs >= from + WINDOW_US) break
                 }
             } finally {
                 codec?.release()

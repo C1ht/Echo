@@ -58,10 +58,27 @@ class MixesTest {
     }
 
     @Test
+    fun energyIsRankedWithinTheLibrary() {
+        // A loudly mastered library: every raw value is high, but the ranks still spread out.
+        val tracks = listOf(track("a"), track("b"), track("c"), track("x"))
+        val f =
+            listOf(
+                    features("a", 120f, .80f),
+                    features("b", 120f, .90f),
+                    features("c", 120f, .95f),
+                    features("x", 0f, 0f),
+                )
+                .current(tracks)
+        assertEquals(listOf(0f, .5f, 1f, 0f), listOf("a", "b", "c", "x").map { f[it]!!.energy })
+        assertEquals(.5f, listOf(features("a", 1f, .9f)).current(tracks)["a"]!!.energy)
+    }
+
+    @Test
     fun moodsComeFromTempoAndEnergy() {
         assertEquals("Energetic", mood(features("a", 150f, .6f)))
         assertEquals("Energetic", mood(features("a", 90f, .9f)))
-        assertEquals("Calm", mood(features("a", 80f, .5f)))
+        assertEquals("Calm", mood(features("a", 80f, .45f)))
+        assertEquals("Steady", mood(features("a", 80f, .5f)))
         assertEquals("Calm", mood(features("a", 0f, .2f)))
         assertEquals("Steady", mood(features("a", 115f, .6f)))
         assertNull(mood(features("a", 0f, 0f)))
