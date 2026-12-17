@@ -21,9 +21,13 @@ class AlbumCardReceiver : GlanceAppWidgetReceiver() {
 /** Album Art Card Player: large cover with the track and transport controls underneath. */
 class AlbumCardWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val (track, playing) = context.widgetNow()
-        val art = track?.art?.bitmap(context, 320)
+        val now = context.widgetNow()
+        val first = Triple(now.track, now.playing, now.track?.art?.bitmap(context, 320))
         provideContent {
+            val (track, playing, art) =
+                rememberWidgetData(context, first) {
+                    Triple(it.track, it.playing, it.track?.art?.bitmap(context, 320))
+                }
             Column(
                 GlanceModifier.fillMaxSize()
                     .cornerRadius(28.dp)
