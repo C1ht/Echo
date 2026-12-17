@@ -120,6 +120,8 @@ object TagCleaner {
 /** The artist the library shows for a track without an artist tag. */
 const val UNKNOWN_ARTIST = "Unknown artist"
 
+private const val TOPIC = " - Topic"
+
 /**
  * [t] with an artist guessed from an "Artist - Title" title or file name when it has none. For
  * display and grouping only: the database keeps "Unknown artist" and no tag is written.
@@ -127,8 +129,14 @@ const val UNKNOWN_ARTIST = "Unknown artist"
 fun withGuessedArtist(t: Track): Track =
     shownArtist(t.artist, t.title, t.path).let { if (it == t.artist) t else t.copy(artist = it) }
 
-/** [artist], or for "Unknown artist" a guess from [title] or the file name in [path]. */
+/**
+ * [artist], or for "Unknown artist" a guess from [title] or the file name in [path]. YouTube's
+ * auto-generated "Name - Topic" channels show as "Name".
+ */
 fun shownArtist(artist: String, title: String, path: String): String {
+    if (artist.endsWith(TOPIC, true) && artist.length > TOPIC.length) {
+        return artist.dropLast(TOPIC.length).trim()
+    }
     if (artist != UNKNOWN_ARTIST) return artist
     val name = path.substringAfterLast('/').substringBeforeLast('.')
     return TagCleaner.guessArtist(title, name) ?: artist

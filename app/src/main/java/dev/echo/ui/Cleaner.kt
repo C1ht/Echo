@@ -43,9 +43,11 @@ fun CleanerScreen(close: () -> Unit) {
     // A snapshot: every save rescans the track, which would reshuffle a live list mid-run.
     val proposals by
         produceState<List<Proposal>?>(null) {
+            // Stored tags, not the catalog: its artists are adjusted for display.
+            val stored = vm.storedTracks()
             value =
                 withContext(Dispatchers.Default) {
-                    catalog.tracks
+                    stored
                         .filter { it.available && writable(it.path) }
                         .mapNotNull { t ->
                             EditTags.cleanup(t).takeIf { it.isNotEmpty() }?.let { Proposal(t, it) }
@@ -56,9 +58,10 @@ fun CleanerScreen(close: () -> Unit) {
     // Runs the cleanup rules over the library, so keep it off the main thread like proposals.
     var skipped by remember { mutableIntStateOf(0) }
     LaunchedEffect(catalog) {
+        val stored = vm.storedTracks()
         skipped =
             withContext(Dispatchers.Default) {
-                catalog.tracks.count {
+                stored.count {
                     it.available && !writable(it.path) && EditTags.cleanup(it).isNotEmpty()
                 }
             }

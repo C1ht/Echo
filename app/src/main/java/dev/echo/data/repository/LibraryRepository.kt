@@ -82,6 +82,9 @@ constructor(
 
     suspend fun refresh() = scanner.scan().also { analyzer.start() }
 
+    /** Tracks as stored, without the display-only artist adjustments of the catalog. */
+    suspend fun stored() = dao.all()
+
     /** Tracks skipped in their first seconds, most recent first (Skip Radar). */
     val skips = dao.earlySkips(dev.echo.playback.EARLY_SKIP_MS)
 

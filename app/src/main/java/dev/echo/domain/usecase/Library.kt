@@ -33,6 +33,8 @@ constructor(
 
     suspend fun observe() = repo.observe()
 
+    suspend fun stored() = repo.stored()
+
     suspend fun scan() = repo.refresh()
 
     val skips = repo.skips

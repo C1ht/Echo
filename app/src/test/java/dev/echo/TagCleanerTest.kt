@@ -4,6 +4,7 @@ import dev.echo.data.local.Track
 import dev.echo.domain.usecase.EditTags
 import dev.echo.domain.usecase.TagCleaner
 import dev.echo.domain.usecase.UNKNOWN_ARTIST
+import dev.echo.domain.usecase.shownArtist
 import dev.echo.domain.usecase.withGuessedArtist
 import org.junit.Assert.*
 import org.junit.Test
@@ -182,5 +183,13 @@ class TagCleanerTest {
         assertSame(tagged, withGuessedArtist(tagged))
         // The cleaner still writes ARTIST for a guessed artist, so the file keeps it.
         assertEquals(mapOf("TITLE" to "Song", "ARTIST" to "Artist"), EditTags.cleanup(guessed))
+    }
+
+    @Test
+    fun topicChannelsShowWithoutTheSuffix() {
+        assertEquals("Mara Vey", shownArtist("Mara Vey - Topic", "Night Ferry", "/m/a.mp3"))
+        assertEquals("Mara Vey", shownArtist("Mara Vey - topic", "Night Ferry", "/m/a.mp3"))
+        assertEquals(" - Topic", shownArtist(" - Topic", "Song", "/m/a.mp3"))
+        assertEquals("Topical", shownArtist("Topical", "Song", "/m/a.mp3"))
     }
 }

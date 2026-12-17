@@ -21,6 +21,9 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     val recap = library.recap
     val history = library.history
+
+    /** Tracks with their stored tags, for tools that rewrite tags. */
+    suspend fun storedTracks() = library.stored()
     val features = library.features.live(emptyList())
     val db = library.catalog.live(Catalog())
     val initialTab =
