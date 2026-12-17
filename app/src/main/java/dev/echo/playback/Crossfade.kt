@@ -64,6 +64,9 @@ class Crossfade(private val factory: () -> ExoPlayer) {
                         out.nextMediaItemIndex,
                         0,
                     )
+                    // Same order as the outgoing player, so "next" after the fade is unchanged.
+                    player.keepShuffleOrder(out)
+                    player.pauseAtEndOfMediaItems = out.pauseAtEndOfMediaItems
                     player.prepare()
                     incoming = player
                 }

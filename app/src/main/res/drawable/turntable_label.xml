@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Label, spindle and lifted tonearm for the turntable widget preview (see turntable()). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp" android:height="76dp"
+    android:viewportWidth="320" android:viewportHeight="320">
+    <path android:fillColor="#FF8BF1C1" android:pathData="M70,160a80,80 0,1 0,160,0a80,80 0,1 0,-160,0"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M143,160a7,7 0,1 0,14,0a7,7 0,1 0,-14,0M266,33a22,22 0,1 0,44,0a22,22 0,1 0,-44,0"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9" android:strokeLineCap="round"
+        android:pathData="M288,33L307,128"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="18" android:strokeLineCap="round"
+        android:pathData="M307,128L297,149"/>
+</vector>

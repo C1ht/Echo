@@ -2,6 +2,7 @@
     androidx.compose.animation.ExperimentalSharedTransitionApi::class,
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.animation.ExperimentalAnimationApi::class,
 )
 
 package dev.echo.ui
@@ -17,9 +18,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Search
+import dev.echo.ui.icons.ArrowBack
+import dev.echo.ui.icons.Home
+import dev.echo.ui.icons.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -289,6 +290,34 @@ fun EchoApp(vm: MainViewModel) {
             routes.lyrics = false
         }
     }
+    // The player opens through one progress value that taps and drags both drive. The
+    // transition between mini and full player seeks to it, so its shared elements and fades
+    // follow the finger and the spring. Progress is read only in this effect, never while
+    // composing.
+    val sheetScope = rememberCoroutineScope()
+    val sheet = remember { PlayerSheet(sheetScope) }
+    val motion = prefs.motionEnabled()
+    SideEffect {
+        sheet.animated = motion
+        sheet.onGoal = { routes.player = it }
+    }
+    LaunchedEffect(routes.player) {
+        if (!sheet.dragging && sheet.goal != routes.player) sheet.settle(routes.player)
+    }
+    val seek = remember { SeekableTransitionState(false) }
+    val expansion = rememberTransition(seek, label = "Player")
+    LaunchedEffect(sheet, seek) {
+        snapshotFlow { sheet.progress.value to sheet.resting }
+            .collect { (progress, resting) ->
+                if (resting) {
+                    val open = progress >= .5f
+                    if (seek.currentState != open || seek.targetState != open) seek.snapTo(open)
+                } else {
+                    val from = seek.currentState
+                    seek.seekTo(SheetPhysics.fraction(progress, from), !from)
+                }
+            }
+    }
     MaterialTheme(
         colorScheme =
             if (light)
@@ -335,16 +364,18 @@ fun EchoApp(vm: MainViewModel) {
                         bottomBar = {
                             Column(Modifier.navigationBarsPadding()) {
                                 if (active != null)
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        !routes.player,
+                                    expansion.AnimatedVisibility(
+                                        { !it },
                                         enter =
-                                            if (prefs.motionEnabled()) fadeIn()
+                                            if (prefs.motionEnabled())
+                                                fadeIn(tween(SHEET_MS, easing = Late))
                                             else EnterTransition.None,
                                         exit =
-                                            if (prefs.motionEnabled()) fadeOut()
+                                            if (prefs.motionEnabled())
+                                                fadeOut(tween(SHEET_MS, easing = Early))
                                             else ExitTransition.None,
                                     ) {
-                                        Mini(active, playerMotion(this))
+                                        Mini(active, sheet, playerMotion(this))
                                     }
                                 Navigation(routes)
                             }
@@ -365,18 +396,26 @@ fun EchoApp(vm: MainViewModel) {
                     }
                     if (routes.wrapped) WrappedScreen()
                     if (routes.settings) SettingsScreen()
-                    AnimatedVisibility(
-                        routes.player,
+                    // Linear specs of one length, so the seek fraction is the visual progress
+                    // and the sheet's top edge stays under the finger.
+                    expansion.AnimatedVisibility(
+                        { it },
                         enter =
                             if (!prefs.motionEnabled()) EnterTransition.None
                             else
-                                fadeIn(tween(265)) +
-                                    slideInVertically(spring(.9f, 320f)) { it / 5 },
+                                fadeIn(tween(SHEET_MS, easing = Early)) +
+                                    slideInVertically(tween(SHEET_MS, easing = LinearEasing)) {
+                                        sheet.travel.toInt().takeIf { t -> t > 0 } ?: it
+                                    },
                         exit =
                             if (!prefs.motionEnabled()) ExitTransition.None
-                            else fadeOut(tween(220)) + slideOutVertically { it / 5 },
+                            else
+                                fadeOut(tween(SHEET_MS, easing = Late)) +
+                                    slideOutVertically(tween(SHEET_MS, easing = LinearEasing)) {
+                                        sheet.travel.toInt().takeIf { t -> t > 0 } ?: it
+                                    },
                     ) {
-                        if (active != null) FullPlayer(active, playerMotion(this))
+                        if (active != null) FullPlayer(active, sheet, playerMotion(this))
                     }
                     AnimatedVisibility(
                         routes.lyrics,

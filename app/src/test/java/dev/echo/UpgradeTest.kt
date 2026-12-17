@@ -96,6 +96,24 @@ class MigrationTest {
         processor.reset()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test
+    fun signalProcessorTakesAnEmptyBufferFirst() {
+        val processor = SignalProcessor(SignalBus())
+        processor.configure(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                44100,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_16BIT,
+            )
+        )
+        processor.flush()
+        // Pass-through plan: this threw "The source buffer is this buffer" and stopped playback.
+        processor.queueInput(androidx.media3.common.audio.AudioProcessor.EMPTY_BUFFER)
+        assertFalse(processor.output.hasRemaining())
+        processor.reset()
+    }
+
     @Test
     fun migrateReleasedDatabase() {
         val context = RuntimeEnvironment.getApplication()

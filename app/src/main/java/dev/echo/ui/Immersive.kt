@@ -24,6 +24,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.data.repository.LoopAction
 import dev.echo.domain.usecase.row
+import dev.echo.ui.icons.Favorite
+import dev.echo.ui.icons.FavoriteBorder
+import dev.echo.ui.icons.SkipNext
 import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*

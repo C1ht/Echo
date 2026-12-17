@@ -21,9 +21,13 @@ class AlbumCardReceiver : GlanceAppWidgetReceiver() {
 /** Album Art Card Player: large cover with the track and transport controls underneath. */
 class AlbumCardWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val (track, playing) = context.widgetNow()
-        val art = track?.art?.bitmap(context, 320)
+        val now = context.widgetNow()
+        val first = Triple(now.track, now.playing, now.track?.art?.bitmap(context, 320))
         provideContent {
+            val (track, playing, art) =
+                rememberWidgetData(context, first) {
+                    Triple(it.track, it.playing, it.track?.art?.bitmap(context, 320))
+                }
             Column(
                 GlanceModifier.fillMaxSize()
                     .cornerRadius(28.dp)
@@ -64,14 +68,14 @@ class AlbumCardWidget : GlanceAppWidget() {
                 )
                 if (track != null)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Control("previous", android.R.drawable.ic_media_previous, 44)
+                        Control("previous", R.drawable.ic_widget_previous, 44)
                         Control(
                             if (playing) "pause" else "play",
-                            if (playing) android.R.drawable.ic_media_pause
-                            else android.R.drawable.ic_media_play,
+                            if (playing) R.drawable.ic_widget_pause
+                            else R.drawable.ic_widget_play,
                             52,
                         )
-                        Control("next", android.R.drawable.ic_media_next, 44)
+                        Control("next", R.drawable.ic_widget_next, 44)
                     }
             }
         }

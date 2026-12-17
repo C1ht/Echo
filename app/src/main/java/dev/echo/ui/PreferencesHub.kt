@@ -6,7 +6,14 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import dev.echo.ui.icons.Headphones
+import dev.echo.ui.icons.Album
+import dev.echo.ui.icons.Close
+import dev.echo.ui.icons.Dashboard
+import dev.echo.ui.icons.DirectionsCar
+import dev.echo.ui.icons.Folder
+import dev.echo.ui.icons.GraphicEq
+import dev.echo.ui.icons.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,6 +24,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.*
+import dev.echo.ui.icons.Lyrics
+import dev.echo.ui.icons.Palette
+import dev.echo.ui.icons.Podcasts
+import dev.echo.ui.icons.Search
 
 private data class Page(
     val title: String,

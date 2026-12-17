@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.Track
+import dev.echo.ui.icons.Pause
+import dev.echo.ui.icons.PlayArrow
 
 @Composable
 fun FeaturedEpisode(t: Track, multiple: Boolean, index: Int) {

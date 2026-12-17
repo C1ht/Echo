@@ -12,7 +12,15 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import dev.echo.ui.icons.Bedtime
+import dev.echo.ui.icons.Close
+import dev.echo.ui.icons.GraphicEq
+import dev.echo.ui.icons.Lyrics
+import dev.echo.ui.icons.Pause
+import dev.echo.ui.icons.PlayArrow
+import dev.echo.ui.icons.PlaylistPlay
+import dev.echo.ui.icons.Timer
+import dev.echo.ui.icons.Tune
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*

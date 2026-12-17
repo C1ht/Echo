@@ -127,6 +127,43 @@ object Lrc {
             if (time == null) text.trim() else "[${stamp(time)}]${text.trim()}"
         }
 
+    /**
+     * Moves a line's word timings with the line, from [from] to [to] ms. Unmoved words come back
+     * as they were; moved ones never start before the line or before the word ahead of them.
+     */
+    fun retime(words: List<Word>, from: Long, to: Long): List<Word> {
+        if (from == to) return words
+        var floor = to.coerceAtLeast(0)
+        return words.map { w ->
+            floor = maxOf(floor, w.time + to - from)
+            w.copy(time = floor)
+        }
+    }
+
+    /** Writes words as enhanced LRC (`<00:12.00>Word <00:12.40>word`), keeping milliseconds. */
+    fun words(words: List<Word>): String =
+        words.joinToString("") { "<${stamp(it.time, if (it.time % 10 == 0L) 2 else 3)}>${it.text}" }
+
+    /**
+     * Builds LRC text like [build], carrying word timings over from [kept], the original parsed
+     * line at each index (or null). A line keeps its words only while it is timed and its text is
+     * unchanged; they move by however far the line moved.
+     */
+    fun buildWithWords(lines: List<Pair<Long?, String>>, kept: List<Line?>): String =
+        lines
+            .mapIndexed { i, (time, text) ->
+                val old = kept.getOrNull(i)
+                if (
+                    time == null ||
+                        old?.time == null ||
+                        old.words.isEmpty() ||
+                        old.text != text.trim()
+                )
+                    build(listOf(time to text))
+                else "[${stamp(time)}]" + words(retime(old.words, old.time, time))
+            }
+            .joinToString("\n")
+
     /** Splits pasted lyrics into lines, dropping LRC tags and blank lines. */
     fun plain(source: String): List<String> =
         LyricsParser.parse(source).map { it.text }.filter { it.isNotBlank() }

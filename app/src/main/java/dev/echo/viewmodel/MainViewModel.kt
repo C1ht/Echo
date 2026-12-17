@@ -21,6 +21,9 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     val recap = library.recap
     val history = library.history
+
+    /** Tracks with their stored tags, for tools that rewrite tags. */
+    suspend fun storedTracks() = library.stored()
     val features = library.features.live(emptyList())
     val db = library.catalog.live(Catalog())
     val initialTab =
@@ -84,6 +87,7 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
     fun restore(uri: Uri) = run {
         messages.emit(library.restore(uri))
         library.scan()
+        audio.resumeSaved()
     }
 
     fun voiceSearch(query: String) = run {
@@ -149,9 +153,32 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     private val readOnlyLyrics = mutableSetOf<String>()
 
+    /** A track whose .lrc file Echo could not write, offered folder access once (LrcAccess). */
+    val lrcAccess = MutableStateFlow<Track?>(null)
+
     fun shift(t: Track, delta: Long) = run {
         if (!library.shift(t, delta) && t.sidecar != null && readOnlyLyrics.add(t.id))
-            messages.emit("Can't write the .lrc file. Offset kept in Echo.")
+            lrcAccess.value = t
+    }
+
+    /** Adds folder [uri] as Settings does, then saves track [id]'s offset into its .lrc. */
+    fun allowLyricsFolder(id: String, uri: Uri) = run {
+        val rule = folderRule(uri, Mode.AUTO)
+        // Keep the mode the scanner already uses here, from the closest enclosing rule.
+        val mode =
+            rules.value
+                .filter { rule.path == it.path || rule.path.startsWith(it.path + "/") }
+                .maxByOrNull { it.path.length }
+                ?.mode
+        val saved =
+            library.allowLyricsFolder(
+                id,
+                if (mode == null || mode == Mode.EXCLUDE) rule else rule.copy(mode = mode),
+            )
+        if (saved) {
+            readOnlyLyrics.remove(id)
+            messages.emit("Offset saved to the .lrc file")
+        } else messages.emit("Still can't write the .lrc file. Offset kept in Echo.")
     }
 
     /** Lyrics studio: false when no .lrc file could be written next to the audio. */
@@ -175,5 +202,7 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
         explicit: Boolean = false,
     ) = run { audio.start(db.value, list, index, shuffle, explicit) }
 
-    fun tree(uri: Uri, mode: Mode) = rule(FolderRule(treePath(uri), uri.toString(), mode))
+    private fun folderRule(uri: Uri, mode: Mode) = FolderRule(treePath(uri), uri.toString(), mode)
+
+    fun tree(uri: Uri, mode: Mode) = rule(folderRule(uri, mode))
 }

@@ -1,5 +1,7 @@
 package dev.echo.ui
 
+import android.app.RecoverableSecurityException
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -24,7 +26,10 @@ import androidx.compose.ui.unit.sp
 import dev.echo.data.local.Track
 import dev.echo.data.local.writable
 import dev.echo.domain.usecase.EditTags
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 private class Proposal(val track: Track, val changes: Map<String, String>)
@@ -38,9 +43,11 @@ fun CleanerScreen(close: () -> Unit) {
     // A snapshot: every save rescans the track, which would reshuffle a live list mid-run.
     val proposals by
         produceState<List<Proposal>?>(null) {
+            // Stored tags, not the catalog: its artists are adjusted for display.
+            val stored = vm.storedTracks()
             value =
                 withContext(Dispatchers.Default) {
-                    catalog.tracks
+                    stored
                         .filter { it.available && it.cueStart == null && writable(it.path) }
                         .mapNotNull { t ->
                             EditTags.cleanup(t).takeIf { it.isNotEmpty() }?.let { Proposal(t, it) }
@@ -51,9 +58,10 @@ fun CleanerScreen(close: () -> Unit) {
     // Runs the cleanup rules over the library, so keep it off the main thread like proposals.
     var skipped by remember { mutableIntStateOf(0) }
     LaunchedEffect(catalog) {
+        val stored = vm.storedTracks()
         skipped =
             withContext(Dispatchers.Default) {
-                catalog.tracks.count {
+                stored.count {
                     it.available && !writable(it.path) && EditTags.cleanup(it).isNotEmpty()
                 }
             }
@@ -70,6 +78,28 @@ fun CleanerScreen(close: () -> Unit) {
     val chosen =
         proposals.orEmpty().filter { it.track.id in selected.orEmpty() && it.track.id !in written }
 
+    var job by remember { mutableStateOf<Job?>(null) }
+    // Android 10 asks per file: the loop waits on [answer] while the system dialog shows [ask].
+    var ask by remember { mutableStateOf<IntentSender?>(null) }
+    var answer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val perFile =
+        rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+            answer?.complete(it.resultCode == android.app.Activity.RESULT_OK)
+        }
+    LaunchedEffect(ask) {
+        ask?.let {
+            perFile.launch(IntentSenderRequest.Builder(it).build())
+            ask = null
+        }
+    }
+    // The run lives in the ViewModel; don't leave it waiting on a dialog nobody will answer.
+    DisposableEffect(Unit) {
+        onDispose {
+            job?.cancel()
+            answer?.complete(false)
+        }
+    }
+
     fun write() {
         val batch = chosen
         if (batch.isEmpty()) return
@@ -77,25 +107,48 @@ fun CleanerScreen(close: () -> Unit) {
         done = 0
         total = batch.size
         failures = emptyList()
-        vm.run {
+        var cleaned = 0
+        job = vm.run {
             try {
                 for (p in batch) {
-                    try {
+                    suspend fun save() {
                         vm.tags.write(p.track, p.changes)
                         written = written + p.track.id
+                        cleaned++
+                    }
+                    try {
+                        try {
+                            save()
+                        } catch (e: RecoverableSecurityException) {
+                            if (Build.VERSION.SDK_INT != 29) throw e
+                            val reply = CompletableDeferred<Boolean>()
+                            answer = reply
+                            ask = e.userAction.actionIntent.intentSender
+                            val granted =
+                                try {
+                                    reply.await()
+                                } finally {
+                                    answer = null
+                                }
+                            if (granted) save() else error("Write access declined")
+                        }
                     } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        if (e is CancellationException) throw e
                         val reason = e.message ?: "Unable to write file"
                         failures = failures + "${p.track.title}: $reason"
                     }
                     done++
                 }
                 vm.messages.tryEmit(
-                    if (failures.isEmpty()) "Cleaned ${batch.size} tracks"
-                    else "Cleaned ${batch.size - failures.size} of ${batch.size} tracks"
+                    if (cleaned == batch.size) "Cleaned ${batch.size} tracks"
+                    else "Cleaned $cleaned of ${batch.size} tracks"
                 )
+            } catch (e: CancellationException) {
+                vm.messages.tryEmit("Stopped after cleaning $cleaned of ${batch.size} tracks")
+                throw e
             } finally {
                 busy = false
+                job = null
             }
         }
     }
@@ -131,9 +184,12 @@ fun CleanerScreen(close: () -> Unit) {
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
         Top("Clean up YTDLnis tags", { if (!busy) close() }) {
-            TextButton(enabled = !busy && chosen.isNotEmpty(), onClick = ::start) {
-                Text(if (busy) "Writing…" else "Write ${chosen.size}")
-            }
+            if (busy)
+                TextButton(enabled = job != null, onClick = { job?.cancel() }) { Text("Stop") }
+            else
+                TextButton(enabled = chosen.isNotEmpty(), onClick = ::start) {
+                    Text("Write ${chosen.size}")
+                }
         }
         val list = proposals
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -218,7 +274,8 @@ fun CleanerScreen(close: () -> Unit) {
 
 @Composable
 private fun Change(label: String, before: String, after: String?) {
-    if (after == null) return
+    // ARTIST can be rewritten unchanged when a title split confirms it; nothing to show then.
+    if (after == null || after == before) return
     Text(
         "$label: $before",
         color = Dim,

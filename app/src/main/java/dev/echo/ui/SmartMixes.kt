@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.domain.usecase.*
+import dev.echo.ui.icons.PlayArrow
 import java.time.LocalDate
 import kotlinx.coroutines.*
 
@@ -33,20 +34,39 @@ fun SmartMixes() {
     val nav = Nav.current
     val db = DB.current
     val rows by vm.features.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle(emptyList())
+    // Null until loaded, so the hint doesn't flash before Forgotten Bangers can qualify.
+    val history by vm.history.collectAsStateWithLifecycle(null)
     val date = LocalDate.now().toEpochDay()
     var mixes by remember { mutableStateOf(emptyList<SmartMix>()) }
-
+    // Set only once a computation finished with music in the library, so the hint can't flash.
+    var hint by remember { mutableStateOf(false) }
     LaunchedEffect(db.tracks, rows, history, date) {
         withContext(Dispatchers.Default) {
             val features = rows.current(db.tracks)
-
-            mixes = smartMixes(db.tracks, features, history, System.currentTimeMillis(), date)
+            val heard = history.orEmpty()
+            mixes = smartMixes(db.tracks, features, heard, System.currentTimeMillis(), date)
+            // While analysis runs, Library shows its progress; hint only once it has finished.
+            hint =
+                history != null &&
+                    mixes.isEmpty() &&
+                    analysisProgress(db.tracks, features) == null &&
+                    db.tracks.any { !it.podcast && it.available }
         }
     }
-    if (mixes.isEmpty()) return
+    if (mixes.isEmpty() && !hint) return
     Column(Modifier.padding(top = 24.dp)) {
         Title("Smart mixes", Modifier.padding(start = 18.dp, bottom = 4.dp))
+        if (mixes.isEmpty()) {
+            // Label's look, but wrapping: the hint is longer than one line.
+            Text(
+                "Smart mixes appear when at least $MIX_MINIMUM songs fit one. Add more music or " +
+                    "check back after a scan.",
+                Modifier.padding(horizontal = 18.dp),
+                color = Dim,
+                fontSize = 13.sp,
+            )
+            return@Column
+        }
         Spacer(Modifier.height(7.dp))
         // A mix that appears ahead of the first visible card would otherwise leave the row
         // scrolled past it, since LazyRow keeps the first visible key in place.

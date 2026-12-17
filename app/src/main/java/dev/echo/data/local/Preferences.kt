@@ -99,6 +99,7 @@ object Keys {
     val dailyMoods = stringSetPreferencesKey("dailyMoods")
 
     // --- Drive mode, widgets & backup keys (add below) ---
+    val driveSystemVolume = booleanPreferencesKey("driveSystemVolume")
 
     val theme = stringPreferencesKey("theme")
     val style = stringPreferencesKey("playerStyle")

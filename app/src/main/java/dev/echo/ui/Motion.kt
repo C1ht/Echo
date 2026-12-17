@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.Keys
 import dev.echo.data.local.motionEnabled
+import dev.echo.ui.icons.Home
+import dev.echo.ui.icons.LibraryMusic
+import dev.echo.ui.icons.Search
 import kotlinx.coroutines.delay
 
 data class PlayerMotion(
@@ -37,7 +40,9 @@ data class PlayerMotion(
 @Composable
 fun SharedTransitionScope.playerMotion(visibility: AnimatedVisibilityScope): PlayerMotion {
     if (!Pref.current.motionEnabled()) return PlayerMotion(Modifier, Modifier, Modifier, Modifier)
-    val physics = BoundsTransform { _, _ -> spring(.84f, 290f) }
+    // The player transition is seeked by PlayerSheet, which owns the spring, so the bounds move
+    // linearly with its progress.
+    val physics = BoundsTransform { _, _ -> tween(SHEET_MS, easing = LinearEasing) }
     return PlayerMotion(
         Modifier.sharedElement(
             rememberSharedContentState("cover"),

@@ -1,10 +1,11 @@
 package dev.echo.data.local
 
+import dev.echo.domain.usecase.failedStamp
+import dev.echo.domain.usecase.needsAnalysis
 import android.content.Context
 import android.media.*
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dev.echo.domain.usecase.audioStamp
 import java.nio.*
 import javax.inject.*
 import kotlin.math.max
@@ -112,16 +113,25 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
     fun stop() = scope.coroutineContext.cancelChildren()
 
     private suspend fun pass() {
-        val done = dao.allFeatures().associate { it.trackId to audioStamp(it.stamp) }
+        val done = dao.allFeatures().associateBy { it.trackId }
+        val version = version()
+        val now = System.currentTimeMillis()
         val todo =
-            dao.all().filter { it.available && !it.podcast && done[it.id] != audioStamp(it.stamp) }
+            dao.all().filter {
+                it.available && !it.podcast && needsAnalysis(it.stamp, done[it.id], version, now)
+            }
         val batch = mutableListOf<TrackFeatures>()
         try {
             for (t in todo) {
                 yield()
-                val pulse = measure(t)
-                // A file that cannot be decoded still gets a row, so it is not retried every scan.
-                batch += TrackFeatures(t.id, t.stamp, pulse?.bpm ?: 0f, pulse?.energy ?: 0f)
+                val pulse = measure(t)?.takeIf { (it.bpm ?: 0f) > 0f || it.energy > 0f }
+                // A file that cannot be decoded still gets a row, marked so it is retried only
+                // after an app update or a week, not on every scan.
+                batch +=
+                    if (pulse == null) {
+                        val stamp = failedStamp(t.stamp, version, System.currentTimeMillis())
+                        TrackFeatures(t.id, stamp, 0f, 0f)
+                    } else TrackFeatures(t.id, t.stamp, pulse.bpm ?: 0f, pulse.energy)
                 if (batch.size >= 10) {
                     dao.saveFeatures(batch.toList())
                     batch.clear()
@@ -132,6 +142,14 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
                 withContext(NonCancellable) { runCatching { dao.saveFeatures(batch) } }
         }
     }
+
+    private fun version() =
+        runCatching {
+                androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                )
+            }
+            .getOrDefault(0L)
 
     private suspend fun measure(track: Track): Pulse? {
         val source = MediaExtractor()

@@ -4,9 +4,13 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#241E2C" android:gravity="center_vertical"
     android:orientation="horizontal" android:padding="10dp">
-    <ImageView android:layout_width="76dp" android:layout_height="76dp"
-        android:contentDescription="@string/widget_preview_cover"
-        android:src="@drawable/icon_vinyl_fg"/>
+    <FrameLayout android:layout_width="76dp" android:layout_height="76dp">
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+            android:importantForAccessibility="no" android:src="@drawable/turntable_record"/>
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+            android:contentDescription="@string/widget_preview_cover"
+            android:src="@drawable/turntable_label"/>
+    </FrameLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
         android:layout_weight="1" android:orientation="vertical" android:paddingHorizontal="10dp">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"

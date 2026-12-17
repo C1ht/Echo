@@ -179,4 +179,122 @@ class BackupTest {
         val result = runCatching { restore(dao, newer, mutablePreferencesOf()) }
         assertEquals("Backup comes from a newer Echo", result.exceptionOrNull()?.message)
     }
+
+    private suspend fun restore(
+        dao: LibraryDao,
+        json: JSONObject,
+        into: MutablePreferences,
+        granted: Set<String>,
+    ) = BackupEngine(dao).restore(JSONObject(json.toString()), { it in granted }) { it(into) }
+
+    @Test
+    fun restoresFolderRulesAndTheWhitelistWithThem() = runBlocking {
+        val source = database().library()
+        seed(source)
+        source.save(FolderRule("/storage/emulated/0/Music", null, Mode.MUSIC))
+        source.save(FolderRule("/storage/emulated/0/Music/Voice", null, Mode.EXCLUDE))
+        source.save(
+            FolderRule("/storage/1234-5678/Podcasts", "content://tree/podcasts", Mode.PODCAST)
+        )
+        val json = BackupEngine(source).export(prefs)
+        assertEquals(3, json.getJSONArray("folderRules").length())
+
+        val target = database().library()
+        target.save(FolderRule("/storage/emulated/0/Music", null, Mode.AUTO))
+        val settings = mutablePreferencesOf()
+        val report = restore(target, json, settings, granted = emptySet())
+        val rules = target.allRules().associateBy { it.path }
+        assertEquals(3, rules.size)
+        // A rule already on this device wins over the backup's.
+        assertEquals(Mode.AUTO, rules.getValue("/storage/emulated/0/Music").mode)
+        assertEquals("content://tree/podcasts", rules.getValue("/storage/1234-5678/Podcasts").tree)
+        assertEquals(2, report.restored["folder rules"])
+        assertTrue(report.message, report.message.endsWith("1 folder needs access again"))
+        assertEquals(true, settings[Keys.whitelist])
+        assertNull(settings[Keys.appIcon])
+
+        val again = restore(target, json, mutablePreferencesOf(), granted = emptySet())
+        assertEquals(3, target.allRules().size)
+        assertNull(again.restored["folder rules"])
+        assertFalse(again.message.contains("access again"))
+    }
+
+    @Test
+    fun whitelistNeedsAReadableIncludedFolder() = runBlocking {
+        val source = database().library()
+        source.save(FolderRule("/sd/Music", "content://tree/music", Mode.MUSIC))
+        source.save(FolderRule("/sd/Other", null, Mode.EXCLUDE))
+        val json = BackupEngine(source).export(prefs)
+
+        val locked = mutablePreferencesOf()
+        restore(database().library(), json, locked, granted = emptySet())
+        assertNull("Would hide the whole library", locked[Keys.whitelist])
+
+        val open = mutablePreferencesOf()
+        restore(database().library(), json, open, granted = setOf("content://tree/music"))
+        assertEquals(true, open[Keys.whitelist])
+    }
+
+    @Test
+    fun restoresTheQueueOnlyIntoAnEmptyOne() = runBlocking {
+        val source = database().library()
+        seed(source)
+        val queue = listOf("/music/a.mp3", "/music/b.mp3", "/music/c.mp3")
+        val encoded = org.json.JSONArray(queue).toString()
+        // Saving a queue marks the others inactive, so the active one goes last.
+        source.checkpoint(SavedQueue("Main", "[\"/music/a.mp3\"]", 0, 1, 20, false, false))
+        source.checkpoint(SavedQueue("Gym", encoded, 2, 4200, 24, true, true))
+        val json = BackupEngine(source).export(emptyPreferences())
+
+        // The new device knows b and c under other ids, and has no a.
+        val target = database().library()
+        target.synchronize(
+            listOf(track("content-b", "/music/b.mp3"), track("content-c", "/music/c.mp3")),
+            emptyMap(),
+            emptyList(),
+        )
+        val report = restore(target, json, mutablePreferencesOf())
+        // The active queue was exported; it lands in the target's active queue.
+        val saved = target.queues().single { it.active }
+        assertEquals("Main", saved.name)
+        assertEquals("[\"content-b\",\"content-c\"]", saved.ids)
+        assertEquals(1, saved.cursor)
+        assertEquals(4200L, saved.position)
+        assertEquals(2, report.restored["queued tracks"])
+
+        target.checkpoint(SavedQueue("Main", "[\"content-c\"]", 0, 7, 20, false, true))
+        val again = restore(target, json, mutablePreferencesOf())
+        assertEquals("[\"content-c\"]", target.queues().single { it.active }.ids)
+        assertEquals(1, again.skipped["queue"])
+    }
+
+    @Test
+    fun exportsAQueueSavedBeforeVersionOneFive() = runBlocking {
+        val source = database().library()
+        seed(source)
+        val encoded = org.json.JSONArray(listOf("/music/a.mp3")).toString()
+        source.save(Transport(queue = encoded, index = 0, position = 900))
+        val queue = BackupEngine(source).export(emptyPreferences()).getJSONObject("queue")
+        assertEquals("/music/a.mp3", queue.getJSONArray("tracks").getString(0))
+        assertEquals(900L, queue.getLong("position"))
+    }
+
+    @Test
+    fun readsVersionOneFilesWithoutTheNewSections() = runBlocking {
+        val source = database().library()
+        seed(source)
+        source.save(FolderRule("/music", null, Mode.MUSIC))
+        val json = BackupEngine(source).export(prefs)
+        json.remove("folderRules")
+        json.remove("queue")
+        val target = database().library()
+        target.synchronize(listOf(track("/music/a.mp3")), emptyMap(), emptyList())
+        val settings = mutablePreferencesOf()
+        val report = restore(target, json, settings)
+        assertTrue(target.allRules().isEmpty())
+        assertTrue(target.queues().isEmpty())
+        assertNull(settings[Keys.whitelist])
+        assertTrue(target.all().single().favorite)
+        assertTrue(report.message, report.message.startsWith("Restored"))
+    }
 }

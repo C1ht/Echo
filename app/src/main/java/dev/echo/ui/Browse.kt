@@ -18,22 +18,22 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shuffle
+import dev.echo.ui.icons.Sort
+import dev.echo.ui.icons.ViewList
+import dev.echo.ui.icons.Add
+import dev.echo.ui.icons.AutoAwesome
+import dev.echo.ui.icons.Close
+import dev.echo.ui.icons.FileOpen
+import dev.echo.ui.icons.Folder
+import dev.echo.ui.icons.GridView
+import dev.echo.ui.icons.Insights
+import dev.echo.ui.icons.MoreVert
+import dev.echo.ui.icons.PlayArrow
+import dev.echo.ui.icons.Radar
+import dev.echo.ui.icons.Search
+import dev.echo.ui.icons.Settings
+import dev.echo.ui.icons.Shuffle
+import dev.echo.ui.icons.QueueMusic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -514,14 +514,6 @@ fun LibraryScreen() {
         if (category == "Playlists")
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
         if (folder) FolderOptions(path, rows)
-        else
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(SKIP_RADAR) } },
-                state = rememberTooltipState(),
-            ) {
-                Btn(Icons.Rounded.History, SKIP_RADAR) { nav.category = SKIP_RADAR }
-            }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
     Chips(
@@ -564,6 +556,13 @@ fun LibraryScreen() {
             }
         }
         Spacer(Modifier.weight(1f))
+        // Listening insights sit beside the layout switch, so the header stays uncrowded and
+        // they stay reachable inside folders too.
+        Btn(Icons.Rounded.Radar, SKIP_RADAR) {
+            nav.folder = ""
+            nav.category = SKIP_RADAR
+        }
+        Btn(Icons.Rounded.Insights, "Echo Wrapped") { nav.wrapped = true }
         Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Saved queues") { nav.sheet = "Saved queues" }
         Btn(
             if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,

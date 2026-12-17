@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The record of TurntableWidget. While playing, the grooved record spins at about 33 rpm
+     (1.8 s a turn) as a ProgressBar; paused, a still image takes its place and nothing animates.
+     The cover label and tonearm sit on top and do not turn. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/record_still"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:src="@drawable/turntable_record"/>
+    <ProgressBar android:id="@+id/record_spin" android:visibility="gone"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:indeterminate="true" android:indeterminateOnly="true"
+        android:indeterminateBehavior="repeat" android:indeterminateDuration="1800"
+        android:interpolator="@android:anim/linear_interpolator"
+        android:indeterminateDrawable="@drawable/turntable_spin"
+        android:maxWidth="320dp" android:maxHeight="320dp"/>
+    <ImageView android:id="@+id/record_top"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:contentDescription="@string/widget_open"/>
+</FrameLayout>

@@ -16,9 +16,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay5
+import dev.echo.ui.icons.Pause
+import dev.echo.ui.icons.PlayArrow
+import dev.echo.ui.icons.Replay5
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -130,7 +130,12 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     val playing by now.select { it.playing }
     val list = rememberLazyListState()
 
-    fun lrc() = Lrc.build(times.zip(lines))
+    // Enhanced LRC word timings ride along with their line while its text is unchanged.
+    fun lrc() =
+        Lrc.buildWithWords(
+            times.zip(lines),
+            lines.mapIndexed { i, line -> existing.getOrNull(i)?.takeIf { it.text == line } },
+        )
     val complete = times.all { it != null } || times.all { it == null }
 
     var consent by remember { mutableStateOf<IntentSender?>(null) }

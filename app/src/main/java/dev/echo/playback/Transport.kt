@@ -144,6 +144,10 @@ class Playback @Inject constructor(@ApplicationContext private val context: Cont
         service?.player?.seekToNextMediaItem()
     }
 
+    override fun resumeSaved() {
+        service?.resumeSaved()
+    }
+
     override fun previous() {
         service?.player?.seekToPreviousMediaItem()
     }

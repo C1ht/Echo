@@ -235,6 +235,10 @@ class AndroidTest {
         compose.onNodeWithContentDescription("Customize daily mix").performClick()
         compose.onNodeWithText("Using your whole library").assertExists()
         compose.onNodeWithText("Build a custom mix").performClick()
+        // Genre chips are built off the main thread; under load they can lag the sheet.
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Folk").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Folk").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText("1 track  ·  1:00").fetchSemanticsNodes().isNotEmpty()
@@ -345,6 +349,81 @@ class AndroidTest {
                 compose.onNodeWithText("Pitch · semitones").assertExists()
             } else compose.onNodeWithContentDescription("Minimize").performClick()
         }
+    }
+
+    @Test
+    fun miniPlayerDragsOpenAndClosed() {
+        val track = sample().copy(title = "Morning Light", uri = "file:///music/example.flac")
+        compose.waitForIdle()
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.db.synchronize(listOf(track), emptyMap(), emptyList())
+        }
+        compose.runOnIdle {
+            playback.player.setMediaItem(track.item())
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350))
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().isNotEmpty()
+        }
+        // A sideways swipe skips tracks and never opens the player.
+        compose.onNodeWithTag("mini").performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Minimize").assertDoesNotExist()
+        // Mid-drag the player follows the finger, so both players are on screen.
+        compose.onNodeWithTag("mini").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -200f))
+        }
+        compose.onNodeWithTag("mini").assertExists()
+        // The sheet's top edge is still near the finger, well below the top of the screen.
+        val dragged = compose.onNodeWithContentDescription("Minimize").getBoundsInRoot().top
+        assertTrue("Player top at $dragged", dragged.value > 300f)
+        compose.onNodeWithTag("mini").performTouchInput { up() }
+        compose.waitForIdle()
+        val open = compose.onNodeWithContentDescription("Minimize").getBoundsInRoot().top
+        assertTrue("Player top at $open", open.value < 100f)
+        compose.onNodeWithTag("mini").assertDoesNotExist()
+        // Dragging the header down closes it again.
+        compose.onNodeWithContentDescription("Minimize").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 30f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 400f))
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").assertDoesNotExist()
+        compose.onNodeWithTag("mini").assertExists()
+        // Dragging past the top while still holding keeps the gesture alive until release.
+        compose.onNodeWithTag("mini").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -850f))
+        }
+        compose.onNodeWithTag("mini").assertExists()
+        compose.onNodeWithTag("mini").performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("mini").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").assertExists()
+        compose.onNodeWithContentDescription("Minimize").performClick()
+        compose.waitForIdle()
+        // With reduce motion nothing tracks the finger; the release decides.
+        runBlocking { playback.repository.set(Keys.reduceMotion, true) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("mini").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -200f))
+        }
+        compose.onNodeWithContentDescription("Minimize").assertDoesNotExist()
+        compose.onNodeWithTag("mini").performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").assertExists()
+        compose.onNodeWithTag("mini").assertDoesNotExist()
     }
 
     @Test

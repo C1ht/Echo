@@ -16,23 +16,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Update
+import dev.echo.ui.icons.List
+import dev.echo.ui.icons.Bedtime
+import dev.echo.ui.icons.Edit
+import dev.echo.ui.icons.Favorite
+import dev.echo.ui.icons.FavoriteBorder
+import dev.echo.ui.icons.KeyboardArrowDown
+import dev.echo.ui.icons.MoreVert
+import dev.echo.ui.icons.Pause
+import dev.echo.ui.icons.PlayArrow
+import dev.echo.ui.icons.Repeat
+import dev.echo.ui.icons.RepeatOne
+import dev.echo.ui.icons.Replay
+import dev.echo.ui.icons.Share
+import dev.echo.ui.icons.Shuffle
+import dev.echo.ui.icons.SkipNext
+import dev.echo.ui.icons.SkipPrevious
+import dev.echo.ui.icons.Update
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -108,7 +108,7 @@ fun <T> State<Now>.select(pick: (Now) -> T): State<T> =
     remember(this) { derivedStateOf { pick(value) } }
 
 @Composable
-fun Mini(t: Track, motion: PlayerMotion) {
+fun Mini(t: Track, sheet: PlayerSheet, motion: PlayerMotion) {
     val nav = Nav.current
     val audio = VM.current.audio
     val now = audio.state.collectAsStateWithLifecycle()
@@ -120,23 +120,14 @@ fun Mini(t: Track, motion: PlayerMotion) {
     val docked = mini == "Docked"
     Box(
         Modifier.testTag("mini")
+            .sheetAnchor(sheet)
             .padding(horizontal = if (docked) 0.dp else 9.dp, vertical = 4.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (docked) 0.dp else if (compact) 32.dp else 22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
             .reactive(false)
             .clickable { nav.player = true }
-            .skipGesture(audio)
-            .pointerInput(Unit) {
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy < -28.dp.toPx()) nav.player = true },
-                ) { c, y ->
-                    c.consume()
-                    dy += y
-                }
-            }
+            .miniGestures(audio, sheet)
     ) {
         if (Pref.current.backgroundStyle() in listOf("Flow", "Blur"))
             SoftCover(t, Modifier.matchParentSize(), .14f)
@@ -205,7 +196,7 @@ fun Track.quality() =
         .joinToString("  •  ")
 
 @Composable
-fun FullPlayer(t: Track, motion: PlayerMotion) {
+fun FullPlayer(t: Track, sheet: PlayerSheet, motion: PlayerMotion) {
     val style = Pref.current.playerStyle()
     val scrollText = Pref.current[Keys.scrollTitles] != false && Pref.current.motionEnabled()
     val glass = style == "Liquid Glass"
@@ -225,8 +216,6 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
         }
     val nav = Nav.current
     val audio = VM.current.audio
-    val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
     val scroll = rememberScrollState()
     val height = LocalConfiguration.current.screenHeightDp
     val width = LocalConfiguration.current.screenWidthDp
@@ -234,22 +223,9 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
         nav.player = false
     }
     BackHandler { dismiss() }
-    val drag =
-        Modifier.pointerInput(Unit) {
-            detectVerticalDragGestures(
-                onDragEnd = {
-                    if (offset.value > 86.dp.toPx()) dismiss()
-                    else scope.launch { offset.animateTo(0f) }
-                },
-                onDragCancel = { scope.launch { offset.animateTo(0f) } },
-            ) { c, y ->
-                if (scroll.value == 0 && (y > 0 || offset.value > 0)) {
-                    c.consume()
-                    scope.launch { offset.snapTo((offset.value + y).coerceAtLeast(0f)) }
-                }
-            }
-        }
-    Box(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
+    // Dragging down moves the whole sheet with the finger; see PlayerSheet.
+    val drag = Modifier.sheetDrag(sheet) { scroll.value == 0 }
+    Box(Modifier.fillMaxSize()) {
         Backdrop(t) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Column(
@@ -895,6 +871,7 @@ fun LyricsScreen(t: Track) {
         }
         editing?.let { LyricsEditor(it) { editing = null } }
         card?.let { (track, quote) -> CardStudio(track, quote) { card = null } }
+        LrcAccess()
     }
 }
 

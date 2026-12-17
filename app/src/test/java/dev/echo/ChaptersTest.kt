@@ -25,6 +25,60 @@ class ChaptersTest {
 
     @Test fun m4aChplWithMoovAfterMdat() = assertEquals(expected, read("chapters-tail.m4a"))
 
+    // The -qt fixtures are the m4a ones with chpl renamed to free by
+    // scripts/make-chap-track-fixtures.sh, so only the QuickTime chapter track is left.
+    @Test fun m4aQuickTimeChapterTrack() = assertEquals(expected, read("chapters-qt.m4a"))
+
+    @Test
+    fun m4aQuickTimeChapterTrackAfterMdat() =
+        assertEquals(expected, read("chapters-tail-qt.m4a"))
+
+    @Test
+    fun chapterTrackAgreesWithChpl() {
+        val file = File(javaClass.classLoader!!.getResource("chapters/chapters.m4a")!!.toURI())
+        val track = RandomAccessFile(file, "r").channel.use(::quickTimeChapters)
+        assertEquals(expected, track)
+    }
+
+    @Test
+    fun quickTimeTitles() {
+        val encd = byteArrayOf(0, 0, 0, 12) + "encd".toByteArray() + byteArrayOf(0, 0, 1, 0)
+        val plain = byteArrayOf(0, 9) + "Cold open".toByteArray() + encd
+        assertEquals("Cold open", quickTimeTitle(plain))
+        val be = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "Ü ✓".toByteArray(Charsets.UTF_16BE)
+        assertEquals("Ü ✓", quickTimeTitle(byteArrayOf(0, be.size.toByte()) + be))
+        val le = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "Hi".toByteArray(Charsets.UTF_16LE)
+        assertEquals("Hi", quickTimeTitle(byteArrayOf(0, le.size.toByte()) + le))
+        // A length past the sample is cut to what is there.
+        assertEquals("ab", quickTimeTitle(byteArrayOf(0, 40) + "ab".toByteArray()))
+        assertEquals("", quickTimeTitle(byteArrayOf(0)))
+    }
+
+    @Test
+    fun sampleTables() {
+        // Chunks 1-2 hold two samples each, chunk 3 onwards one each.
+        val offsets =
+            sampleOffsets(
+                longArrayOf(100, 200, 300, 400),
+                listOf(1L to 2L, 3L to 1L),
+                longArrayOf(10, 20, 30, 40, 50, 60),
+            )
+        assertArrayEquals(longArrayOf(100, 110, 200, 230, 300, 400), offsets)
+        // Fewer chunks than samples stops early instead of guessing.
+        assertArrayEquals(
+            longArrayOf(100, 110),
+            sampleOffsets(longArrayOf(100), listOf(1L to 2L), longArrayOf(10, 10, 10)),
+        )
+        assertArrayEquals(
+            longArrayOf(0, 1500, 3250),
+            sampleStarts(listOf(1L to 12000L, 1L to 14000L, 1L to 6000L), 8000, 3),
+        )
+        assertArrayEquals(
+            longArrayOf(0, 2000, 4000),
+            sampleStarts(listOf(5L to 2000L), 1000, 3),
+        )
+    }
+
     @Test
     fun opusChapterComments() {
         // ffmpeg writes the second start as 00:00:02.500 in this file; ffprobe reads the same.

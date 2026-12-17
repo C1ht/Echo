@@ -458,22 +458,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             next.prepare()
         }
         // Keep the same shuffled order, so "up next" does not change under the listener.
-        val timeline = old.currentTimeline
-        if (old.shuffleModeEnabled && items.isNotEmpty() && timeline.windowCount == items.size) {
-            val order = mutableListOf<Int>()
-            var i = timeline.getFirstWindowIndex(true)
-            while (i != C.INDEX_UNSET && order.size < items.size) {
-                order += i
-                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
-            }
-            if (order.size == items.size)
-                next.setShuffleOrder(
-                    androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
-                        order.toIntArray(),
-                        SystemClock.elapsedRealtime(),
-                    )
-                )
-        }
+        next.keepShuffleOrder(old)
         next.repeatMode = old.repeatMode
         next.shuffleModeEnabled = old.shuffleModeEnabled
         next.pauseAtEndOfMediaItems = old.pauseAtEndOfMediaItems
@@ -818,6 +803,23 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         measured = if (player.isPlaying) player.currentMediaItem?.mediaId else null
     }
 
+    /** Loads the saved queue into an empty player, as at startup or after a backup restore. */
+    /**
+     * A backup restore may have written the active queue; load it now if nothing is queued. Before
+     * the first catalog load the startup restore picks it up instead.
+     */
+    internal fun resumeSaved() {
+        scope.launch {
+            if (!restored || player.mediaItemCount != 0) return@launch
+            val row = db.queues().firstOrNull { it.active } ?: return@launch
+            saved[row.name] = row
+            snapshots.remove(row.name)
+            if (row.name !in names) names = names + row.name
+            queueName = row.name
+            restoreQueue(row, false)
+        }
+    }
+
     private fun store() {
         measure()
         lastSave = SystemClock.elapsedRealtime()
@@ -989,6 +991,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         manager?.unregisterAudioDeviceCallback(devices)
         bridge.service = null
         bridge.mutable.value = bridge.mutable.value.copy(playing = false, sleep = 0)
+        // A last refresh outside the closing scope, so the turntable widget stops spinning.
+        val context = applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { dev.echo.widget.TurntableWidget().updateAll(context) }
+        }
         scope.cancel()
         writes.close()
         crossfade.cancel()

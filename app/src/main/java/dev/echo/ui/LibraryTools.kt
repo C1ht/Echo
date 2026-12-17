@@ -9,6 +9,10 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import dev.echo.ui.icons.Close
+import dev.echo.ui.icons.DeleteOutline
+import dev.echo.ui.icons.DragHandle
+import dev.echo.ui.icons.GraphicEq
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*

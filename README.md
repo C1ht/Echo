@@ -26,7 +26,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/media/hero.png" width="100%" alt="Three Echo screens: Home with a podcast to continue, synced lyrics with the current line highlighted, and search results across songs, albums and episodes.">
+  <img src="docs/media/hero.png" width="100%" alt="Three Echo screens: Home with a podcast to continue and the Daily mix, Now Playing for Porch Light, and word-by-word lyrics with the current word lit in green.">
 </p>
 
 <br>
@@ -50,22 +50,22 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 | --- | --- |
 | **Hear something different** | Play the [Daily mix](GUIDE.md#mixes-and-local-radio) on Home and tune it by mood or folder, or try the **Smart mixes**: High-Energy, Late Night Chill and Forgotten Bangers, built from tempo and loudness that Echo measures on the phone. |
 | **Start with one song** | Long-press it and choose **Start local radio** for a queue drawn from the rest of your music. |
-| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Turntable, Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. |
+| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Turntable, Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. Drag the mini player up and the player follows your finger. |
 | **Make it yours** | Pick one of four launcher icons under **Appearance → App icon**, choose a background, customize gestures and decide which sections appear on Home. |
 | **Sing along** | Lyrics with word timings fill in word by word. No lyrics yet? Tap **Add lyrics**, paste the words and tap along to sync each line. |
 | **Practice a chorus** | Long-press the seek bar to set a loop from A to B, or drop colored hot cues and tap one to jump back to it. |
-| **Skip around a podcast** | Open the chapter list of MP3, M4A and Opus episodes, and pick how hard **Skip silence** trims pauses. |
+| **Skip around a podcast** | Open the chapter list of MP3, M4A and Opus episodes, including Apple-style chapter tracks, and pick how hard **Skip silence** trims pauses. |
 | **Share a lyric** | Select up to five lines and make a card in one of four styles, then share it or save it to Pictures. |
 | **Look back** | Open Echo Wrapped from Home for listening hours, top tracks and artists, streaks and a calendar by month, year or all time. |
 | **Shape the sound** | Use ten EQ bands and saved presets, reverb, bass boost and a volume leveler, or one-tap looks like **Slowed + Reverb** and **Nightcore**. |
 | **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
-| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file. |
+| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file, word timings included. |
 | **Catch up on a show** | Resume an episode from Home, see time left, and let Echo queue the next unplayed episode. |
 | **Fall asleep to a book** | Choose a 5, 15, 30 or 60 second fade. Shake to add ten minutes when enabled. |
 | **Drive** | Open **Drive mode** for big text and whole-screen gestures: swipe to skip, drag for volume, tap to pause. |
 | **Control it from anywhere** | Add the pill player, album card or turntable widget, or the Echo tile in Quick Settings. |
-| **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
-| **Keep your history safe** | Back up playlists, play history, hot cues and settings to a JSON file, and merge it back on a new phone. |
+| **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk and "- Topic" channel names from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
+| **Keep your history safe** | Back up playlists, play history, hot cues, folder rules, the queue and settings to a JSON file, and merge it back on a new phone. |
 
 **Audio formats:** FLAC, MP3, M4A, AAC, Opus, Ogg Vorbis, WAV, ALAC
 
@@ -102,7 +102,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
       Podcast speed
     </td>
     <td align="center">
-      <img src="docs/media/screens/sleep.png" width="240" alt="Sleep timer sheet with 5 to 60 minutes or end of episode."><br>
+      <img src="docs/media/screens/sleep.png" width="240" alt="Sleep timer sheet with 5 to 60 minutes or the end of the current track, and a shake-to-extend switch."><br>
       Sleep timer
     </td>
     <td align="center">
@@ -149,12 +149,26 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
       Lyric cards
     </td>
     <td align="center">
-      <img src="docs/media/screens/cleaner.png" width="240" alt="Tag cleaner listing 'Night Ferry [Official Audio]' becoming 'Night Ferry' with checkboxes."><br>
+      <img src="docs/media/screens/cleaner.png" width="240" alt="Tag cleaner turning 'Night Ferry [Official Audio]' by 'Mara Vey - Topic' into 'Night Ferry' by 'Mara Vey', with checkboxes."><br>
       Tag cleaner
     </td>
     <td align="center">
       <img src="docs/media/screens/drive.png" width="240" alt="Drive mode: a black screen with a large pause icon, the song title and gesture hints."><br>
       Drive mode
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/screens/player.png" width="240" alt="Now Playing for Porch Light with the cover, quality badge, seek bar, controls and Up next card."><br>
+      Now Playing
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/player-drag.png" width="240" alt="The player halfway open while being dragged up from the mini player over the album page."><br>
+      Drag to open
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/widgets.png" width="240" alt="Home screen with the turntable and pill player widgets showing Porch Light."><br>
+      Home-screen widgets
     </td>
   </tr>
 </table>
@@ -165,7 +179,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 <p align="center">
   <img src="docs/media/screens/album.png" width="240" alt="Album page for Glass Harbor with Play and Shuffle buttons and a track list.">
   &nbsp;&nbsp;
-  <img src="docs/media/screens/library.png" width="240" alt="Library sorted by Recently Added, showing four albums.">
+  <img src="docs/media/screens/library.png" width="240" alt="Library albums sorted by Recently Added; untagged downloads are grouped under their YTDLnis folder.">
 </p>
 </details>
 
@@ -185,7 +199,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 
 <p align="center">
   <img src="docs/media/mix.png" width="30%" alt="Home shows a Daily mix with a stack of three covers and a play button.">
-  <img src="docs/media/featured.png" width="30%" alt="A podcast resume card with remaining time and a play button.">
+  <img src="docs/media/featured.png" width="30%" alt="Home filtered to Podcasts, with a resume card showing the time left and a play button.">
   <img src="docs/media/library.png" width="30%" alt="Library with four color-coded smart playlists and a playlist collage.">
 </p>
 
