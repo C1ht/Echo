@@ -181,7 +181,8 @@ class TagCleanerTest {
         assertEquals("Artist", withGuessedArtist(named).artist)
         val topic = withGuessedArtist(track("Song", "Artist - Topic", "/m/z.mp3"))
         assertEquals("Artist", topic.artist)
-        assertEquals("Artist - Topic", topic.albumArtist)
+        // The album artist loses the suffix too, so Library → Artists has one entry.
+        assertEquals("Artist", topic.albumArtist)
         // The cleaner reads stored tags, so it still writes the Topic fix to the file.
         assertEquals(mapOf("ARTIST" to "Artist"), EditTags.cleanup("Song", "Artist - Topic"))
         val tagged = track("Other - Song", "Real", "/m/y.mp3")

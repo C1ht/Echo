@@ -123,21 +123,27 @@ const val UNKNOWN_ARTIST = "Unknown artist"
 private const val TOPIC = " - Topic"
 
 /**
- * [t] with an artist guessed from an "Artist - Title" title or file name when it has none. For
- * display and grouping only: the database keeps "Unknown artist" and no tag is written.
+ * [t] with an artist guessed from an "Artist - Title" title or file name when it has none, and
+ * without a " - Topic" suffix on the artist or album artist. For display and grouping only: the
+ * database keeps the scanned tags and nothing is written.
  */
-fun withGuessedArtist(t: Track): Track =
-    shownArtist(t.artist, t.title, t.path).let { if (it == t.artist) t else t.copy(artist = it) }
+fun withGuessedArtist(t: Track): Track {
+    val artist = shownArtist(t.artist, t.title, t.path)
+    val albumArtist = withoutTopic(t.albumArtist)
+    return if (artist == t.artist && albumArtist == t.albumArtist) t
+    else t.copy(artist = artist, albumArtist = albumArtist)
+}
+
+private fun withoutTopic(name: String) =
+    if (name.endsWith(TOPIC, true) && name.length > TOPIC.length) name.dropLast(TOPIC.length).trim()
+    else name
 
 /**
  * [artist], or for "Unknown artist" a guess from [title] or the file name in [path]. YouTube's
  * auto-generated "Name - Topic" channels show as "Name".
  */
 fun shownArtist(artist: String, title: String, path: String): String {
-    if (artist.endsWith(TOPIC, true) && artist.length > TOPIC.length) {
-        return artist.dropLast(TOPIC.length).trim()
-    }
-    if (artist != UNKNOWN_ARTIST) return artist
+    if (artist != UNKNOWN_ARTIST) return withoutTopic(artist)
     val name = path.substringAfterLast('/').substringBeforeLast('.')
     return TagCleaner.guessArtist(title, name) ?: artist
 }

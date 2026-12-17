@@ -35,8 +35,10 @@ constructor(
                         .getOrNull()
                         .orEmpty()
                 else Headers().apply { open(uri).use(::read) }.embedded(t.hz)
-            // The catalog may show a guessed artist; the editor shows what the library stored.
-            val artist = dao.get(t.id)?.artist ?: t.artist
+            // The catalog may show a guessed or cleaned-up artist; the editor shows what the
+            // library stored.
+            val stored = dao.get(t.id)
+            val artist = stored?.artist ?: t.artist
             fun Int.field() = if (this == 0) "" else toString()
             editableFields.keys
                 .zip(
@@ -44,7 +46,7 @@ constructor(
                         t.title,
                         artist,
                         t.album,
-                        t.albumArtist,
+                        stored?.albumArtist ?: t.albumArtist,
                         t.number.field(),
                         t.disc.field(),
                         t.year.field(),
