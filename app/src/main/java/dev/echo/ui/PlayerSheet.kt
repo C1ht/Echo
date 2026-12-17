@@ -167,49 +167,55 @@ fun Modifier.miniGestures(audio: Listen, sheet: PlayerSheet): Modifier {
                 var lifted = false
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, Offset.Zero)
-                while (true) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                    if (change == null) break
-                    if (!change.pressed) {
-                        if (axis != null) change.consume()
-                        lifted = true
-                        break
-                    }
-                    if (axis == null && change.isConsumed) break
-                    val delta = change.positionChange()
-                    dx += delta.x
-                    dy += delta.y
-                    if (axis == null) {
-                        axis = DriveGestures.axis(dx, dy, viewConfiguration.touchSlop)
-                        if (axis == DriveAxis.Horizontal && !skip) break
+                // If the mini player leaves mid-drag, the sheet must not stay held.
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                        if (change == null) break
+                        if (!change.pressed) {
+                            if (axis != null) change.consume()
+                            lifted = true
+                            break
+                        }
+                        if (axis == null && change.isConsumed) break
+                        val delta = change.positionChange()
+                        dx += delta.x
+                        dy += delta.y
+                        if (axis == null) {
+                            axis = DriveGestures.axis(dx, dy, viewConfiguration.touchSlop)
+                            if (axis == DriveAxis.Horizontal && !skip) break
+                            if (axis == DriveAxis.Vertical) {
+                                sheet.startDrag()
+                                sheet.dragBy(dy)
+                            }
+                        } else if (axis == DriveAxis.Vertical) sheet.dragBy(delta.y)
                         if (axis == DriveAxis.Vertical) {
-                            sheet.startDrag()
-                            sheet.dragBy(dy)
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, Offset(0f, dy))
                         }
-                    } else if (axis == DriveAxis.Vertical) sheet.dragBy(delta.y)
-                    if (axis == DriveAxis.Vertical) {
-                        change.consume()
-                        tracker.addPosition(change.uptimeMillis, Offset(0f, dy))
-                    }
-                    if (axis == DriveAxis.Horizontal) {
-                        change.consume()
-                        if (animated) {
-                            val target = dx.coerceIn(-180.dp.toPx(), 180.dp.toPx()) * .30f
-                            scope.launch { shift.snapTo(target) }
+                        if (axis == DriveAxis.Horizontal) {
+                            change.consume()
+                            if (animated) {
+                                val target = dx.coerceIn(-180.dp.toPx(), 180.dp.toPx()) * .30f
+                                scope.launch { shift.snapTo(target) }
+                            }
                         }
                     }
-                }
-                when (axis) {
-                    DriveAxis.Vertical ->
-                        sheet.release(if (lifted) tracker.calculateVelocity().y else 0f, fling)
-                    DriveAxis.Horizontal -> {
-                        scope.launch { shift.animateTo(0f, spring(.72f, 340f)) }
-                        if (lifted && abs(dx) > distance) {
-                            if (haptic) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (dx > 0) audio.previous() else audio.next()
+                    when (axis) {
+                        DriveAxis.Vertical ->
+                            sheet.release(if (lifted) tracker.calculateVelocity().y else 0f, fling)
+                        DriveAxis.Horizontal -> {
+                            scope.launch { shift.animateTo(0f, spring(.72f, 340f)) }
+                            if (lifted && abs(dx) > distance) {
+                                if (haptic)
+                                    feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (dx > 0) audio.previous() else audio.next()
+                            }
                         }
+                        null -> {}
                     }
-                    null -> {}
+                } finally {
+                    if (axis == DriveAxis.Vertical) sheet.release(0f, fling)
                 }
             }
         }
@@ -225,24 +231,29 @@ fun Modifier.sheetDrag(sheet: PlayerSheet, atTop: () -> Boolean): Modifier =
         var moving = false
         var total = 0f
         val tracker = VelocityTracker()
-        detectVerticalDragGestures(
-            onDragStart = {
-                moving = false
-                total = 0f
-                tracker.resetTracking()
-            },
-            onDragEnd = { if (moving) sheet.release(tracker.calculateVelocity().y, fling) },
-            onDragCancel = { if (moving) sheet.release(0f, fling) },
-        ) { change, dy ->
-            if (moving || (atTop() && dy > 0)) {
-                change.consume()
-                if (!moving) {
-                    moving = true
-                    sheet.startDrag()
+        try {
+            detectVerticalDragGestures(
+                onDragStart = {
+                    moving = false
+                    total = 0f
+                    tracker.resetTracking()
+                },
+                onDragEnd = { if (moving) sheet.release(tracker.calculateVelocity().y, fling) },
+                onDragCancel = { if (moving) sheet.release(0f, fling) },
+            ) { change, dy ->
+                if (moving || (atTop() && dy > 0)) {
+                    change.consume()
+                    if (!moving) {
+                        moving = true
+                        sheet.startDrag()
+                    }
+                    total += dy
+                    tracker.addPosition(change.uptimeMillis, Offset(0f, total))
+                    sheet.dragBy(dy)
                 }
-                total += dy
-                tracker.addPosition(change.uptimeMillis, Offset(0f, total))
-                sheet.dragBy(dy)
             }
+        } finally {
+            // Leaving composition mid-drag (the track went away) must not leave the sheet held.
+            if (moving) sheet.release(0f, fling)
         }
     }

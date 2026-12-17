@@ -391,6 +391,22 @@ class AndroidTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Minimize").assertDoesNotExist()
         compose.onNodeWithTag("mini").assertExists()
+        // Dragging past the top while still holding keeps the gesture alive until release.
+        compose.onNodeWithTag("mini").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -850f))
+        }
+        compose.onNodeWithTag("mini").assertExists()
+        compose.onNodeWithTag("mini").performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("mini").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Minimize").assertExists()
+        compose.onNodeWithContentDescription("Minimize").performClick()
+        compose.waitForIdle()
         // With reduce motion nothing tracks the finger; the release decides.
         runBlocking { playback.repository.set(Keys.reduceMotion, true) }
         compose.waitForIdle()
