@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
+import dev.echo.data.local.Keys
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -39,6 +40,8 @@ fun DriveAndBackupSettings() {
         Text(" Open drive mode")
     }
     if (Active.current == null) Label("Play something first.", Modifier.padding(top = 6.dp))
+    Toggle("Show the system volume panel", Keys.driveSystemVolume)
+    Label("Drive mode always shows its own volume bar while you drag.")
 
     Section("Backup")
     Text(
