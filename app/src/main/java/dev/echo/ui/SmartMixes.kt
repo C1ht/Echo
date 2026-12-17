@@ -33,7 +33,8 @@ fun SmartMixes() {
     val nav = Nav.current
     val db = DB.current
     val rows by vm.features.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle(emptyList())
+    // Null until loaded, so the hint doesn't flash before Forgotten Bangers can qualify.
+    val history by vm.history.collectAsStateWithLifecycle(null)
     val date = LocalDate.now().toEpochDay()
     var mixes by remember { mutableStateOf(emptyList<SmartMix>()) }
     var progress by remember { mutableStateOf<Int?>(null) }
@@ -43,9 +44,13 @@ fun SmartMixes() {
         withContext(Dispatchers.Default) {
             val features = rows.current(db.tracks)
             progress = analysisProgress(db.tracks, features)
-            mixes = smartMixes(db.tracks, features, history, System.currentTimeMillis(), date)
+            val heard = history.orEmpty()
+            mixes = smartMixes(db.tracks, features, heard, System.currentTimeMillis(), date)
             hint =
-                mixes.isEmpty() && progress == null && db.tracks.any { !it.podcast && it.available }
+                history != null &&
+                    mixes.isEmpty() &&
+                    progress == null &&
+                    db.tracks.any { !it.podcast && it.available }
         }
     }
     if (mixes.isEmpty() && progress == null && !hint) return
