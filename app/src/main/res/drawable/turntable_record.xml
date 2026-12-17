@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bare record of the turntable widget, in the same 320 grid as widget/Turntable.kt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="76dp" android:height="76dp"
+    android:viewportWidth="320" android:viewportHeight="320">
+    <path android:fillColor="#FF0A090F" android:pathData="M1,160a149,149 0,1 0,298,0a149,149 0,1 0,-298,0"/>
+    <path android:strokeWidth="2" android:pathData="M67,160a83,83 0,1 0,166,0a83,83 0,1 0,-166,0M61,160a89,89 0,1 0,178,0a89,89 0,1 0,-178,0M55,160a95,95 0,1 0,190,0a95,95 0,1 0,-190,0M49,160a101,101 0,1 0,202,0a101,101 0,1 0,-202,0M43,160a107,107 0,1 0,214,0a107,107 0,1 0,-214,0M37,160a113,113 0,1 0,226,0a113,113 0,1 0,-226,0M31,160a119,119 0,1 0,238,0a119,119 0,1 0,-238,0M25,160a125,125 0,1 0,250,0a125,125 0,1 0,-250,0M19,160a131,131 0,1 0,262,0a131,131 0,1 0,-262,0M13,160a137,137 0,1 0,274,0a137,137 0,1 0,-274,0M7,160a143,143 0,1 0,286,0a143,143 0,1 0,-286,0">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="sweep" android:centerX="150" android:centerY="160">
+                <item android:offset="0" android:color="#FF242129"/>
+                <item android:offset="0.25" android:color="#FF888091"/>
+                <item android:offset="0.5" android:color="#FF211D25"/>
+                <item android:offset="0.75" android:color="#FF675C74"/>
+                <item android:offset="1" android:color="#FF242129"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

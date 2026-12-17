@@ -1,31 +1,19 @@
 package dev.echo.widget
 
 import android.graphics.*
+import android.view.View
+import android.widget.RemoteViews
+import dev.echo.R
 
+/**
+ * The still parts of the turntable widget on a clear 320 px square: the cover label, the
+ * spindle and the tonearm, which rests on the record while [playing]. The grooved record under
+ * it is `R.drawable.turntable_record`, drawn on the same grid, so it can spin on its own.
+ */
 fun turntable(art: Bitmap?, playing: Boolean): Bitmap {
     val bitmap = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     with(Canvas(bitmap)) {
-        paint.color = 0xff0a090f.toInt()
-        drawCircle(150f, 160f, 149f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.shader =
-            SweepGradient(
-                150f,
-                160f,
-                intArrayOf(
-                    0xff242129.toInt(),
-                    0xff888091.toInt(),
-                    0xff211d25.toInt(),
-                    0xff675c74.toInt(),
-                    0xff242129.toInt(),
-                ),
-                null,
-            )
-        for (i in 83..145 step 6) drawCircle(150f, 160f, i.toFloat(), paint)
-        paint.style = Paint.Style.FILL
-        paint.shader = null
         paint.color = 0xff8bf1c1.toInt()
         drawCircle(150f, 160f, 80f, paint)
         if (art != null) {
@@ -49,3 +37,11 @@ fun turntable(art: Bitmap?, playing: Boolean): Bitmap {
     }
     return bitmap
 }
+
+/** The record as RemoteViews: it spins only while [playing], so a paused widget costs nothing. */
+fun turntableViews(packageName: String, top: Bitmap, playing: Boolean) =
+    RemoteViews(packageName, R.layout.widget_turntable_record).apply {
+        setViewVisibility(R.id.record_spin, if (playing) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.record_still, if (playing) View.GONE else View.VISIBLE)
+        setImageViewBitmap(R.id.record_top, top)
+    }

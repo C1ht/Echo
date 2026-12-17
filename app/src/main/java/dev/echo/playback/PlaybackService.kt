@@ -196,22 +196,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             next.prepare()
         }
         // Keep the same shuffled order, so "up next" does not change under the listener.
-        val timeline = old.currentTimeline
-        if (old.shuffleModeEnabled && items.isNotEmpty() && timeline.windowCount == items.size) {
-            val order = mutableListOf<Int>()
-            var i = timeline.getFirstWindowIndex(true)
-            while (i != C.INDEX_UNSET && order.size < items.size) {
-                order += i
-                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
-            }
-            if (order.size == items.size)
-                next.setShuffleOrder(
-                    androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
-                        order.toIntArray(),
-                        SystemClock.elapsedRealtime(),
-                    )
-                )
-        }
+        next.keepShuffleOrder(old)
         next.repeatMode = old.repeatMode
         next.shuffleModeEnabled = old.shuffleModeEnabled
         next.pauseAtEndOfMediaItems = old.pauseAtEndOfMediaItems
@@ -647,6 +632,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         if (player.mediaItemCount > 0) store()
         bridge.service = null
         bridge.mutable.value = bridge.mutable.value.copy(playing = false, sleep = 0)
+        // A last refresh outside the closing scope, so the turntable widget stops spinning.
+        val context = applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { dev.echo.widget.TurntableWidget().updateAll(context) }
+        }
         scope.cancel()
         writes.close()
         crossfade.cancel()
