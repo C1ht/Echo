@@ -90,6 +90,13 @@ class LyricsTest {
         assertEquals(source, rebuild(source, old.map { it.time }))
         val ms = "[00:01.00]<00:01.005>a <00:01.255>b"
         assertEquals(ms, rebuild(ms, listOf(1000L)))
+        // Same instants, normalised text: whole-centisecond stamps drop the third digit, and an
+        // untagged lead-in gains a tag at the line start.
+        assertEquals("[00:01.00]<00:01.25>b", rebuild("[00:01.00]<00:01.250>b", listOf(1000L)))
+        assertEquals(
+            "[00:01.00]<00:01.00>Hey <00:01.50>you",
+            rebuild("[00:01.00]Hey <00:01.50>you", listOf(1000L)),
+        )
         val again = lines(rebuild(enhanced, lines(enhanced).map { it.time }))
         assertEquals(lines(enhanced).map { it.words }, again.map { it.words })
     }

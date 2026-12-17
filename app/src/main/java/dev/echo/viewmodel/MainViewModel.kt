@@ -131,7 +131,12 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
     /** Adds folder [uri] as Settings does, then saves track [id]'s offset into its .lrc. */
     fun allowLyricsFolder(id: String, uri: Uri) = run {
         val rule = folderRule(uri, Mode.AUTO)
-        val mode = rules.value.firstOrNull { it.path == rule.path }?.mode
+        // Keep the mode the scanner already uses here, from the closest enclosing rule.
+        val mode =
+            rules.value
+                .filter { rule.path == it.path || rule.path.startsWith(it.path + "/") }
+                .maxByOrNull { it.path.length }
+                ?.mode
         val saved =
             library.allowLyricsFolder(
                 id,

@@ -1,5 +1,6 @@
 package dev.echo.ui
 
+import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
@@ -8,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.echo.data.local.treePath
 
 /**
  * The external storage document id of the folder holding [path], such as `primary:Music/Album`
@@ -22,6 +24,9 @@ fun storageFolderId(path: String): String? {
         Regex("""/storage/([^/]+)(?:/(.*))?""").matchEntire(folder)?.destructured ?: return null
     return if (volume == "emulated" || volume == "self") null else "$volume:$rest"
 }
+
+private fun inFolder(path: String, tree: Uri) =
+    runCatching { treePath(tree) }.getOrNull()?.let { path.startsWith("$it/") } ?: true
 
 /**
  * Shown when a lyric offset could not be written to a track's .lrc file. "Allow folder" opens the
@@ -39,8 +44,15 @@ fun LrcAccess() {
         rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
             val id = pending
             pending = null
-            if (id != null && uri != null && takeFolder(context, vm, uri))
-                vm.allowLyricsFolder(id, uri)
+            val path = id?.let { vm.db.value.tracks.firstOrNull { t -> t.id == it }?.path }
+            when {
+                id == null || uri == null -> Unit
+                path != null && !inFolder(path, uri) ->
+                    vm.messages.tryEmit(
+                        "That folder doesn't hold this song. Offset kept in Echo."
+                    )
+                takeFolder(context, vm, uri) -> vm.allowLyricsFolder(id, uri)
+            }
         }
     val t = track ?: return
     AlertDialog(

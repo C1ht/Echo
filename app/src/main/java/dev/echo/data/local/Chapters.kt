@@ -111,7 +111,7 @@ fun sampleOffsets(chunks: LongArray, runs: List<Pair<Long, Long>>, sizes: LongAr
     return out.copyOf(sample)
 }
 
-/** Start of each sample in ms, from the time-to-sample runs (stts: count, delta) in [scale] units. */
+/** Start of each sample in ms, from the time-to-sample runs (stts: count, delta) in [scale]. */
 fun sampleStarts(runs: List<Pair<Long, Long>>, scale: Long, count: Int): LongArray {
     val out = LongArray(count)
     var ticks = 0L
@@ -317,7 +317,11 @@ object Chapters {
             }
         if (magic.size >= 8 && magic.ascii(4, 4) == "ftyp")
             return seekable()
-                ?.use { mp4Chapters(it).ifEmpty { runCatching { quickTimeChapters(it) }.getOrNull() } }
+                ?.use { channel ->
+                    mp4Chapters(channel).ifEmpty {
+                        runCatching { quickTimeChapters(channel) }.getOrNull()
+                    }
+                }
                 .orEmpty()
         val headers = Headers()
         open().use(headers::read)
