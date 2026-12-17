@@ -24,6 +24,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.motionEnabled
+import dev.echo.ui.icons.Home
+import dev.echo.ui.icons.LibraryMusic
+import dev.echo.ui.icons.Search
 import kotlinx.coroutines.delay
 
 data class PlayerMotion(

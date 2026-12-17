@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.domain.usecase.*
+import dev.echo.ui.icons.KeyboardArrowLeft
+import dev.echo.ui.icons.KeyboardArrowRight
+import dev.echo.ui.icons.Share
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle

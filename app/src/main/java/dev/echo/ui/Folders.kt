@@ -1,7 +1,7 @@
 package dev.echo.ui
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
+import dev.echo.ui.icons.MoreVert
 import androidx.compose.runtime.Composable
 import dev.echo.domain.usecase.Shelf
 
