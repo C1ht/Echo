@@ -268,6 +268,9 @@ internal class SignalProcessor(private val bus: SignalBus) : BaseAudioProcessor(
     }
 
     override fun queueInput(input: ByteBuffer) {
+        // ExoPlayer may queue AudioProcessor.EMPTY_BUFFER. With nothing allocated yet the output
+        // buffer is that same shared instance, and ByteBuffer.put throws on itself.
+        if (!input.hasRemaining()) return
         val out = replaceOutputBuffer(input.remaining())
         val p = bus.plan
         val channels = inputAudioFormat.channelCount
