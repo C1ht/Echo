@@ -26,7 +26,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/media/hero.png" width="100%" alt="Three Echo screens: Home with a podcast to continue, synced lyrics with the current line highlighted, and search results across songs, albums and episodes.">
+  <img src="docs/media/hero.png" width="100%" alt="Three Echo screens: Home with a podcast to continue and the Daily mix, Now Playing for Porch Light, and word-by-word lyrics with the current word lit in green.">
 </p>
 
 <br>
@@ -81,7 +81,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
       Podcast speed
     </td>
     <td align="center">
-      <img src="docs/media/screens/sleep.png" width="240" alt="Sleep timer sheet with 5 to 60 minutes or end of episode."><br>
+      <img src="docs/media/screens/sleep.png" width="240" alt="Sleep timer sheet with 5 to 60 minutes or the end of the current track, and a shake-to-extend switch."><br>
       Sleep timer
     </td>
     <td align="center">
@@ -128,12 +128,26 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
       Lyric cards
     </td>
     <td align="center">
-      <img src="docs/media/screens/cleaner.png" width="240" alt="Tag cleaner listing 'Night Ferry [Official Audio]' becoming 'Night Ferry' with checkboxes."><br>
+      <img src="docs/media/screens/cleaner.png" width="240" alt="Tag cleaner turning 'Night Ferry [Official Audio]' by 'Mara Vey - Topic' into 'Night Ferry' by 'Mara Vey', with checkboxes."><br>
       Tag cleaner
     </td>
     <td align="center">
       <img src="docs/media/screens/drive.png" width="240" alt="Drive mode: a black screen with a large pause icon, the song title and gesture hints."><br>
       Drive mode
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/screens/player.png" width="240" alt="Now Playing for Porch Light with the cover, quality badge, seek bar, controls and Up next card."><br>
+      Now Playing
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/player-drag.png" width="240" alt="The player halfway open while being dragged up from the mini player over the album page."><br>
+      Drag to open
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/widgets.png" width="240" alt="Home screen with the turntable and pill player widgets showing Porch Light."><br>
+      Home-screen widgets
     </td>
   </tr>
 </table>
@@ -144,7 +158,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 <p align="center">
   <img src="docs/media/screens/album.png" width="240" alt="Album page for Glass Harbor with Play and Shuffle buttons and a track list.">
   &nbsp;&nbsp;
-  <img src="docs/media/screens/library.png" width="240" alt="Library sorted by Recently Added, showing four albums.">
+  <img src="docs/media/screens/library.png" width="240" alt="Library albums sorted by Recently Added; untagged downloads are grouped under their YTDLnis folder.">
 </p>
 </details>
 
@@ -159,8 +173,8 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 ## A look inside Echo
 
 <p align="center">
-  <img src="docs/media/mix.png" width="30%" alt="Home shows a Daily mix with a stack of three covers and a play button.">
-  <img src="docs/media/settings.png" width="30%" alt="Seven searchable settings categories, from appearance to folder access.">
+  <img src="docs/media/mix.png" width="30%" alt="Home filtered to Music, with the Daily mix, the High-Energy and Late Night Chill mixes and the Skip Radar card.">
+  <img src="docs/media/settings.png" width="30%" alt="Eight searchable settings categories, from appearance to drive mode and backup.">
   <img src="docs/media/library.png" width="30%" alt="Library with four color-coded smart playlists and a playlist collage.">
 </p>
 
@@ -169,7 +183,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 
 <p align="center">
   <img src="docs/media/home.png" width="30%" alt="Echo Home with All, Music, and Podcasts filters and buttons to set up the library or allow device audio.">
-  <img src="docs/media/featured.png" width="30%" alt="A podcast resume card with remaining time and a play button.">
+  <img src="docs/media/featured.png" width="30%" alt="Home filtered to Podcasts, with a resume card showing the time left and a play button.">
 </p>
 
 </details>
