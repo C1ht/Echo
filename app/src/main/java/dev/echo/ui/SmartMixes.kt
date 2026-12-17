@@ -38,33 +38,25 @@ fun SmartMixes() {
     val history by vm.history.collectAsStateWithLifecycle(null)
     val date = LocalDate.now().toEpochDay()
     var mixes by remember { mutableStateOf(emptyList<SmartMix>()) }
-    var progress by remember { mutableStateOf<Int?>(null) }
     // Set only once a computation finished with music in the library, so the hint can't flash.
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(db.tracks, rows, history, date) {
         withContext(Dispatchers.Default) {
             val features = rows.current(db.tracks)
-            progress = analysisProgress(db.tracks, features)
             val heard = history.orEmpty()
             mixes = smartMixes(db.tracks, features, heard, System.currentTimeMillis(), date)
+            // While analysis runs, Library shows its progress; hint only once it has finished.
             hint =
                 history != null &&
                     mixes.isEmpty() &&
-                    progress == null &&
+                    analysisProgress(db.tracks, features) == null &&
                     db.tracks.any { !it.podcast && it.available }
         }
     }
-    if (mixes.isEmpty() && progress == null && !hint) return
+    if (mixes.isEmpty() && !hint) return
     Column(Modifier.padding(top = 24.dp)) {
         Title("Smart mixes", Modifier.padding(start = 18.dp, bottom = 4.dp))
-        progress?.let {
-            Label("Analyzing your library… $it%", Modifier.padding(start = 18.dp, bottom = 6.dp))
-            LinearProgressIndicator(
-                { it / 100f },
-                Modifier.padding(horizontal = 18.dp).fillMaxWidth().padding(bottom = 6.dp),
-            )
-        }
-        if (mixes.isEmpty() && progress == null) {
+        if (mixes.isEmpty()) {
             // Label's look, but wrapping: the hint is longer than one line.
             Text(
                 "Smart mixes appear when at least $MIX_MINIMUM songs fit one. Add more music or " +
@@ -94,7 +86,8 @@ fun SmartMixes() {
                         .clip(RoundedCornerShape(24.dp))
                         .background(Brush.linearGradient(colors))
                         .cardPress {
-                            nav.detail = Shelf(mix.title, mix.tracks, "Mix", subtitle = mix.subtitle)
+                            nav.detail =
+                                Shelf(mix.title, mix.tracks, "Mix", subtitle = mix.subtitle)
                         }
                         .padding(15.dp)
                 ) {

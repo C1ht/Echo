@@ -24,6 +24,33 @@ fun Preferences.motionEnabled() = this[Keys.reduceMotion] != true
 fun Preferences.homeVisible(section: String) = this[Keys.hiddenHome]?.contains(section) != true
 
 object Keys {
+    val artistSplit = stringPreferencesKey("artistSplit")
+    val genreSplit = stringPreferencesKey("genreSplit")
+    val searchPlay = stringPreferencesKey("searchPlay")
+    val swipeLeft = stringPreferencesKey("swipeLeft")
+    val swipeRight = stringPreferencesKey("swipeRight")
+    val homeOrder = stringPreferencesKey("homeOrder")
+    val navOrder = stringPreferencesKey("navOrder")
+    val peq = stringPreferencesKey("peq")
+    val outputProfile = stringPreferencesKey("outputProfile")
+    val extractFeat = booleanPreferencesKey("extractFeat")
+    val party = booleanPreferencesKey("party")
+    val breathe = booleanPreferencesKey("breathe")
+    val spectrum = booleanPreferencesKey("spectrum")
+    val parametric = booleanPreferencesKey("parametric")
+    val mono = booleanPreferencesKey("mono")
+    val limiter = booleanPreferencesKey("limiter")
+    val connectPlay = booleanPreferencesKey("connectPlay")
+    val zeroPause = booleanPreferencesKey("zeroPause")
+    val duckGrace = booleanPreferencesKey("duckGrace")
+    val perDevice = booleanPreferencesKey("perDevice")
+    val hiRes = booleanPreferencesKey("hiRes")
+    val sleepFade = intPreferencesKey("sleepFade")
+    val balance = intPreferencesKey("balance")
+    val crossfeed = intPreferencesKey("crossfeed")
+
+    fun profile(id: String) = stringPreferencesKey("device:$id")
+
     val background = stringPreferencesKey("playerBackground")
     val coverShape = stringPreferencesKey("coverShape")
     val mini = stringPreferencesKey("miniStyle")

@@ -55,7 +55,7 @@ data class Skipped(val track: Track, val times: Long, val last: Long)
 fun radar(skips: List<SkipCount>, catalog: Catalog) =
     skips
         .mapNotNull { s ->
-            val track = catalog.index[s.trackId]?.takeUnless { it.podcast }
+            val track = catalog.index[s.trackId]?.takeUnless { it.podcast || it.cueStart != null }
             track?.let { Skipped(it, s.times, s.last) }
         }
         .sortedByDescending { it.last }
@@ -231,7 +231,8 @@ private fun SwipeCard(item: Skipped, keep: () -> Unit, delete: () -> Unit) {
 private fun RadarCard(item: Skipped, modifier: Modifier, hint: Float = 0f) {
     val now = remember(item) { System.currentTimeMillis() }
     Column(
-        modifier.fillMaxWidth()
+        modifier
+            .fillMaxWidth()
             .shadow(10.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
             .background(Raised)

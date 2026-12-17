@@ -56,9 +56,10 @@ internal class Peaks(private val durationUs: Long, count: Int = 192) {
 }
 
 internal fun encodePeaks(peaks: FloatArray): ByteArray =
-    ByteBuffer.allocate(peaks.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
-        peaks.forEach(::putFloat)
-    }.array()
+    ByteBuffer.allocate(peaks.size * 4)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .apply { peaks.forEach(::putFloat) }
+        .array()
 
 internal fun decodePeaks(bytes: ByteArray): FloatArray? {
     if (bytes.isEmpty() || bytes.size % 4 != 0) return null
@@ -67,6 +68,10 @@ internal fun decodePeaks(bytes: ByteArray): FloatArray? {
 }
 
 object Waveform {
+    fun clear() {
+        cache.evictAll()
+    }
+
     private val cache = LruCache<String, FloatArray>(48)
     private val pool = Dispatchers.IO.limitedParallelism(1)
 
@@ -77,10 +82,13 @@ object Waveform {
                 return@withContext it
             }
             store?.let { dao ->
-                runCatching { dao.peaks(key) }.getOrNull()?.let(::decodePeaks)?.let {
-                    cache.put(key, it)
-                    return@withContext it
-                }
+                runCatching { dao.peaks(key) }
+                    .getOrNull()
+                    ?.let(::decodePeaks)
+                    ?.let {
+                        cache.put(key, it)
+                        return@withContext it
+                    }
             }
             val source = MediaExtractor()
             try {
@@ -95,8 +103,11 @@ object Waveform {
                 source.selectTrack(index)
                 val format = source.getTrackFormat(index)
                 val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
+                val baseUs = (track.cueStart ?: 0) * 1000
+                if (baseUs > 0) source.seekTo(baseUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 val duration =
-                    if (format.containsKey(MediaFormat.KEY_DURATION))
+                    if (track.cueStart != null) track.duration * 1000
+                    else if (format.containsKey(MediaFormat.KEY_DURATION))
                         format.getLong(MediaFormat.KEY_DURATION)
                     else track.duration * 1000
                 require(duration > 0)
@@ -143,8 +154,12 @@ object Waveform {
                             output = requireNotNull(codec).outputFormat
                         if (i < 0) continue
                         stalled = 0
-                        val pts = info.presentationTimeUs
-                        if (info.size > 0) {
+                        val pts = info.presentationTimeUs - baseUs
+                        if (pts >= duration) {
+                            codec?.releaseOutputBuffer(i, false)
+                            break
+                        }
+                        if (info.size > 0 && pts >= 0) {
                             val data = raw ?: requireNotNull(codec?.getOutputBuffer(i))
                             data.position(info.offset)
                             data.limit(info.offset + info.size)
@@ -164,7 +179,7 @@ object Waveform {
                         if (sparse && pts >= duration * window / 192 + 180000L) {
                             if (++window >= 192) break
                             source.seekTo(
-                                duration * window / 192,
+                                baseUs + duration * window / 192,
                                 MediaExtractor.SEEK_TO_PREVIOUS_SYNC,
                             )
                             codec?.flush()

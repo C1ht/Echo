@@ -157,18 +157,22 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
             source.setDataSource(context, Uri.parse(track.uri), null)
             val index =
                 (0 until source.trackCount).first {
-                    source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") ==
-                        true
+                    source
+                        .getTrackFormat(it)
+                        .getString(MediaFormat.KEY_MIME)
+                        ?.startsWith("audio/") == true
                 }
             source.selectTrack(index)
             val format = source.getTrackFormat(index)
             val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
             val duration =
-                if (format.containsKey(MediaFormat.KEY_DURATION))
+                if (track.cueStart != null) track.duration * 1000
+                else if (format.containsKey(MediaFormat.KEY_DURATION))
                     format.getLong(MediaFormat.KEY_DURATION)
                 else track.duration * 1000
-            val from = max(0L, duration / 2 - WINDOW_US / 2)
-            val excerpt = Excerpt(from, from + WINDOW_US)
+            val start = (track.cueStart ?: 0) * 1000
+            val from = start + max(0L, duration / 2 - WINDOW_US / 2)
+            val excerpt = Excerpt(from, minOf(start + duration, from + WINDOW_US))
             if (from > 0) source.seekTo(from, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val codec = if (mime == "audio/raw") null else MediaCodec.createDecoderByType(mime)
             try {

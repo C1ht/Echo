@@ -67,6 +67,35 @@ class AudioUpgradeTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class MigrationTest {
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test
+    fun decodedStereoProcessors() {
+        val bus = SignalBus()
+        val processor = SignalProcessor(bus)
+        processor.configure(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                48000,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_16BIT,
+            )
+        )
+        fun render(plan: Plan): Pair<Int, Int> {
+            bus.plan = plan
+            processor.flush()
+            val block = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+            block.putShort(24000).putShort(0).flip()
+            processor.queueInput(block)
+            val result = processor.output.order(ByteOrder.nativeOrder())
+            return result.short.toInt() to result.short.toInt()
+        }
+        assertEquals(24000 to 0, render(Plan()))
+        assertEquals(12000 to 12000, render(Plan(mono = true)))
+        assertEquals(0 to 0, render(Plan(pan = 1.0)))
+        assertTrue(render(Plan(feed = .3)).second > 0)
+        assertTrue(render(Plan(gain = 8.0, limit = true)).first in 30000..31700)
+        processor.reset()
+    }
+
     @Test
     fun migrateReleasedDatabase() {
         val context = RuntimeEnvironment.getApplication()
@@ -134,6 +163,21 @@ class MigrationTest {
                 assertEquals(1L, dao.earlySkips(10_000).first().single().times)
                 dao.saveFeatures(listOf(TrackFeatures("a", "1", 128f, .7f)))
                 assertEquals(128f, dao.allFeatures().single().bpm)
+                assertNull(dao.get("a")!!.cueStart)
+                val settings = androidx.datastore.preferences.core.mutablePreferencesOf()
+                settings.changeOutput("speaker")
+                settings[Keys.bassBoost] = 372
+                settings.changeOutput("wired")
+                settings[Keys.bassBoost] = 25
+                settings.changeOutput("speaker")
+                assertEquals(372, settings[Keys.bassBoost])
+                settings.changeOutput("wired")
+                assertEquals(25, settings[Keys.bassBoost])
+                val queue = SavedQueue("Main", "[\"a\"]", 0, 3421, 23, true, true)
+                dao.checkpoint(queue)
+                dao.checkpoint(queue.copy(name = "Gym", position = 8971))
+                assertEquals("Gym", dao.queues().single { it.active }.name)
+                assertEquals(3421L, dao.queues().single { !it.active }.position)
             }
         } finally {
             db.close()

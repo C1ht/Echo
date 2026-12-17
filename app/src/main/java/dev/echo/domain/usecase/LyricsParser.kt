@@ -2,7 +2,37 @@ package dev.echo.domain.usecase
 
 data class Word(val time: Long, val text: String)
 
-data class Line(val time: Long?, val text: String, val words: List<Word>)
+data class Line(
+    val time: Long?,
+    val text: String,
+    val words: List<Word>,
+    val translation: String? = null,
+    val gap: Boolean = false,
+)
+
+/** Group bilingual rows for display only. Preserve the editable text. */
+fun focusLines(raw: List<Line>): List<Line> {
+    if (raw.firstOrNull()?.time == null) return raw
+    return buildList {
+        var lastEnd = 0L
+        for ((time, group) in raw.groupBy { it.time!! }) {
+            val lines = group.filter { it.text.isNotBlank() }
+            if (lines.isEmpty()) {
+                if (isNotEmpty()) lastEnd = time
+                continue
+            }
+            if ((isEmpty() && time > 0) || time - lastEnd >= 3000)
+                add(Line(lastEnd.coerceAtLeast(0), "", emptyList(), gap = true))
+            val first = lines.first()
+            add(
+                first.copy(
+                    translation = lines.drop(1).joinToString("\n") { it.text }.ifBlank { null }
+                )
+            )
+            lastEnd = maxOf(time + 5000, (first.words.lastOrNull()?.time ?: time) + 1500)
+        }
+    }
+}
 
 object LyricsParser {
     private val stamp = Regex("""\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?]""")

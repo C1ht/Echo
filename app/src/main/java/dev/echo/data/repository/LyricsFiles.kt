@@ -58,8 +58,8 @@ constructor(
 
     /**
      * Moves the lyrics by [delta] ms. With a writable sidecar the whole offset goes into the file
-     * and the stored offset returns to 0, so it is never applied twice. Returns false when only
-     * the stored offset changed.
+     * and the stored offset returns to 0, so it is never applied twice. Returns false when only the
+     * stored offset changed.
      */
     suspend fun shift(t: Track, delta: Long): Boolean =
         withContext(Dispatchers.IO) {
@@ -95,6 +95,7 @@ constructor(
      * to the audio. Returns false when that file can't be written.
      */
     suspend fun save(t: Track, text: String): Boolean {
+        if (t.cueStart != null) return false
         val created =
             withContext(Dispatchers.IO) {
                 lock.withLock {
@@ -103,9 +104,10 @@ constructor(
                         if (sidecar != null)
                             runCatching { write(sidecar, text, bytes(sidecar)) }
                                 .map { false }
-                                .getOrElse { return@withContext null }
-                        else if (create(t, text) != null) true
-                        else return@withContext null
+                                .getOrElse {
+                                    return@withContext null
+                                }
+                        else if (create(t, text) != null) true else return@withContext null
                     dao.storeLyrics(Lyrics(t.id, text, 0))
                     created
                 }

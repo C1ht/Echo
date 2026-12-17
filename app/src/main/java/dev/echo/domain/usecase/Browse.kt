@@ -57,7 +57,9 @@ fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
         "Artists" ->
             source
                 .filterNot { it.podcast }
-                .flatMap { t -> listOf(t.artist, t.albumArtist).distinct().map { it to t } }
+                .flatMap { t ->
+                    (split.names(t.artist) + split.names(t.albumArtist)).distinct().map { it to t }
+                }
                 .groupBy({ it.first }, { it.second })
                 .map { Shelf(it.key, it.value, kind) }
         "Playlists" -> playlists.map { Shelf(it.name, playlist(it.id), kind, it.id.toString()) }
@@ -65,8 +67,11 @@ fun Catalog.groups(kind: String, source: List<Track> = tracks): List<Shelf> =
         "Genres" ->
             source
                 .filter { !it.podcast && it.genre.isNotBlank() }
-                .groupBy { it.genre.trim().lowercase() }
-                .map { (key, items) -> Shelf(items.first().genre.trim(), items, "Genres", key) }
+                .flatMap { t -> split.names(t.genre, true).map { it to t } }
+                .groupBy { it.first.lowercase() }
+                .map { (key, items) ->
+                    Shelf(items.first().first, items.map { it.second }, "Genres", key)
+                }
         "Folders" -> source.folders()
         else -> source.filterNot { it.podcast }.map { it.row() }
     }
@@ -99,13 +104,13 @@ fun Catalog.search(raw: String, filter: String): List<Shelf> {
         if (kind == "Lyrics") {
             result +=
                 tracks
-                    .filter { lyrics[it.id]?.text?.contains(q, true) == true }
+                    .filter { lyrics[it.id]?.text?.let { text -> matches(text, q) } == true }
                     .map { it.row("Lyrics") }
         } else
             result +=
                 groups(kind).filter { shelf ->
-                    shelf.title.contains(q, true) ||
-                        shelf.subtitle.contains(q, true) ||
+                    matches(shelf.title, q) ||
+                        matches(shelf.subtitle, q) ||
                         (shelf.single &&
                             shelf.cover?.let {
                                 it.path.substringAfterLast('/').contains(q, true) ||
@@ -117,7 +122,7 @@ fun Catalog.search(raw: String, filter: String): List<Shelf> {
     return result
 }
 
-fun Catalog.home(filter: String): Map<String, List<Shelf>> {
+fun Catalog.home(filter: String, memories: Set<String> = emptySet()): Map<String, List<Shelf>> {
     val source = tracks.filter { filter == "All" || (filter == "Podcasts") == it.podcast }
     val albums = source.filterNot { it.podcast }.albums()
     val shows = source.filter { it.podcast }.folders()
@@ -143,6 +148,12 @@ fun Catalog.home(filter: String): Map<String, List<Shelf>> {
         "Continue Listening" to ongoing.take(30),
         "Recently Added" to mixed.sortedByDescending { it.added }.take(30),
         "Heavy Rotation" to mixed.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(30),
+        "On this day" to
+            source
+                .filter { it.id in memories }
+                .sortedByDescending { it.lastPlayed }
+                .take(30)
+                .map { it.row() },
         "Rediscover" to
             source
                 .filter { it.lastPlayed in 1 until cutoff }

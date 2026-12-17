@@ -64,6 +64,8 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun load(uri: Uri) = run { messages.emit(library.load(uri, db.value)) }
 
+    suspend fun storage(clear: String) = library.storage(clear)
+
     suspend fun peaks(track: Track) = library.peaks(track)
 
     fun cues(track: Track) = library.cues(track)
@@ -107,6 +109,31 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
         }
     }
 
+    fun playResult(track: Track, results: List<Shelf>, mode: String?) = run {
+        val catalog = db.value
+        val list =
+            withContext(Dispatchers.Default) {
+                when (mode) {
+                    "Results" ->
+                        results.filter { it.single }.mapNotNull { it.cover }.distinctBy { it.id }
+                    "Album" -> catalog.tracks.filter { it.albumId == track.albumId }
+                    "Artist" -> {
+                        val name = catalog.split.names(track.artist).firstOrNull()
+                        catalog.tracks.filter { name in catalog.split.names(it.artist) }
+                    }
+                    else -> listOf(track)
+                }
+            }
+        play(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), explicit = true)
+    }
+
+    fun coListening(track: Track) = run {
+        val index = db.value.index
+        val queue = withContext(Dispatchers.Default) { together(track, history.first(), index) }
+        if (queue.size > 1) play(queue, explicit = true)
+        else messages.emit("Play this alongside other songs to build a mix.")
+    }
+
     fun refresh() = run { library.scan() }
 
     // Skip Radar
@@ -117,6 +144,8 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
     fun deleted(track: Track) = run { library.deleted(track) }
 
     fun rule(item: FolderRule, remove: Boolean = false) = run { library.rule(item, remove) }
+
+    fun update(transform: (MutablePreferences) -> Unit) = run { library.edit(transform) }
 
     fun <T> set(key: Preferences.Key<T>, value: T) = run { library.set(key, value) }
 

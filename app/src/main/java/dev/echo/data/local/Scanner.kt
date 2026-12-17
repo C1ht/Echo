@@ -104,8 +104,8 @@ constructor(
             c.registerContentObserver(observer)
             open += c
             if (id == root)
-                while (c.moveToNext())
-                    if (c.getString(1) == Doc.MIME_TYPE_DIR) folders += c.getString(0)
+                while (c.moveToNext()) if (c.getString(1) == Doc.MIME_TYPE_DIR)
+                    folders += c.getString(0)
         }
         return open
     }
@@ -165,9 +165,9 @@ constructor(
     }
 
     /**
-     * Rescans the library. A plain rescan asked for while another one already waits joins that
-     * one, so bursts of change notifications never stack up; the mutex keeps scans from
-     * overlapping. [force] re-reads one file's tags and always runs.
+     * Rescans the library. A plain rescan asked for while another one already waits joins that one,
+     * so bursts of change notifications never stack up; the mutex keeps scans from overlapping.
+     * [force] re-reads one file's tags and always runs.
      */
     suspend fun scan(force: String? = null) {
         if (force != null) return synchronize(force) {}
@@ -218,7 +218,8 @@ constructor(
                         files.values
                             .filter {
                                 it.path.substringAfterLast('.').lowercase() in imageTypes ||
-                                    it.path.endsWith(".lrc", true)
+                                    it.path.endsWith(".lrc", true) ||
+                                    it.path.endsWith(".cue", true)
                             }
                             .associateBy { it.path.lowercase() }
                     fun extra(path: String): Source? =
@@ -228,6 +229,11 @@ constructor(
                                 ?.let {
                                     Source(path, Uri.fromFile(it), it.lastModified().toString())
                                 }
+                    val cueFiles =
+                        extras.values
+                            .filter { it.path.endsWith(".cue", true) }
+                            .groupBy { it.path.substringBeforeLast('/') }
+                    val sheets = mutableMapOf<Uri, String>()
                     val folderCovers = mutableMapOf<String, Source?>()
                     var failures = 0
                     for ((path, file) in files) {
@@ -291,6 +297,43 @@ constructor(
                                     ),
                             )
                         if (result != prev) changed += result
+                        if (mode != Mode.PODCAST) {
+                            val cue = extra("$stem.cue") ?: cueFiles[folder]?.singleOrNull()
+                            if (cue != null) {
+                                val text =
+                                    sheets.getOrPut(cue.uri) {
+                                        runCatching {
+                                                cr.openInputStream(cue.uri)
+                                                    ?.bufferedReader()
+                                                    ?.use { r ->
+                                                        val data = CharArray(512 * 1024)
+                                                        var n = 0
+                                                        while (n < data.size) {
+                                                            val read =
+                                                                r.read(data, n, data.size - n)
+                                                            if (read < 0) break
+                                                            n += read
+                                                        }
+                                                        if (n == data.size) ""
+                                                        else String(data, 0, n)
+                                                    }
+                                                    .orEmpty()
+                                            }
+                                            .getOrDefault("")
+                                    }
+                                CueSheet.split(result, text).forEach { piece ->
+                                    seen.add(piece.id)
+                                    val before = old[piece.id]
+                                    val update =
+                                        piece.copy(
+                                            favorite = before?.favorite ?: false,
+                                            plays = before?.plays ?: 0,
+                                            lastPlayed = before?.lastPlayed ?: 0,
+                                        )
+                                    if (update != before) changed += update
+                                }
+                            }
+                        }
                         if (seen.size % 25 == 0) status.value = Scan(true, seen.size)
                     }
                     val missing =

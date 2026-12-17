@@ -241,7 +241,9 @@ class BackupTest {
         seed(source)
         val queue = listOf("/music/a.mp3", "/music/b.mp3", "/music/c.mp3")
         val encoded = org.json.JSONArray(queue).toString()
-        source.save(Transport(queue = encoded, index = 2, position = 4200))
+        // Saving a queue marks the others inactive, so the active one goes last.
+        source.checkpoint(SavedQueue("Main", "[\"/music/a.mp3\"]", 0, 1, 20, false, false))
+        source.checkpoint(SavedQueue("Gym", encoded, 2, 4200, 24, true, true))
         val json = BackupEngine(source).export(emptyPreferences())
 
         // The new device knows b and c under other ids, and has no a.
@@ -252,16 +254,29 @@ class BackupTest {
             emptyList(),
         )
         val report = restore(target, json, mutablePreferencesOf())
-        val saved = target.transport()!!
-        assertEquals("[\"content-b\",\"content-c\"]", saved.queue)
-        assertEquals(1, saved.index)
+        // The active queue was exported; it lands in the target's active queue.
+        val saved = target.queues().single { it.active }
+        assertEquals("Main", saved.name)
+        assertEquals("[\"content-b\",\"content-c\"]", saved.ids)
+        assertEquals(1, saved.cursor)
         assertEquals(4200L, saved.position)
         assertEquals(2, report.restored["queued tracks"])
 
-        target.save(Transport(queue = "[\"content-c\"]", index = 0, position = 7))
+        target.checkpoint(SavedQueue("Main", "[\"content-c\"]", 0, 7, 20, false, true))
         val again = restore(target, json, mutablePreferencesOf())
-        assertEquals("[\"content-c\"]", target.transport()!!.queue)
+        assertEquals("[\"content-c\"]", target.queues().single { it.active }.ids)
         assertEquals(1, again.skipped["queue"])
+    }
+
+    @Test
+    fun exportsAQueueSavedBeforeVersionOneFive() = runBlocking {
+        val source = database().library()
+        seed(source)
+        val encoded = org.json.JSONArray(listOf("/music/a.mp3")).toString()
+        source.save(Transport(queue = encoded, index = 0, position = 900))
+        val queue = BackupEngine(source).export(emptyPreferences()).getJSONObject("queue")
+        assertEquals("/music/a.mp3", queue.getJSONArray("tracks").getString(0))
+        assertEquals(900L, queue.getLong("position"))
     }
 
     @Test
@@ -277,7 +292,7 @@ class BackupTest {
         val settings = mutablePreferencesOf()
         val report = restore(target, json, settings)
         assertTrue(target.allRules().isEmpty())
-        assertNull(target.transport())
+        assertTrue(target.queues().isEmpty())
         assertNull(settings[Keys.whitelist])
         assertTrue(target.all().single().favorite)
         assertTrue(report.message, report.message.startsWith("Restored"))

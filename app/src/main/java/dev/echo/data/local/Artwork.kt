@@ -23,6 +23,10 @@ private val thumbs =
         override fun sizeOf(key: Artwork, value: Bitmap) = value.allocationByteCount
     }
 
+internal fun artworkBytes() = thumbs.size().toLong()
+
+internal fun clearArtwork() = thumbs.evictAll()
+
 private fun decode(size: Int, read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     read(options)

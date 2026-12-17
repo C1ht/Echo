@@ -333,7 +333,7 @@ class AndroidTest {
             if (style == "Expressive") {
                 compose.onNodeWithContentDescription("Previous").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Next").assertIsDisplayed()
-                compose.onNodeWithContentDescription("Lyrics").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("Lyrics").assertIsDisplayed().performClick()
                 compose.onNodeWithContentDescription("Share lyric card").performClick()
                 compose.onNodeWithText("Create card · 1").performClick()
                 compose.onNodeWithText("Share PNG").assertExists()
@@ -341,8 +341,8 @@ class AndroidTest {
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
-                compose.onNodeWithContentDescription("Audio FX").performScrollTo().performClick()
-                compose.onNodeWithText("16.0k").performScrollTo().assertExists()
+                compose.onNodeWithContentDescription("Audio FX").assertIsDisplayed().performClick()
+                compose.onNodeWithText("16k").performScrollTo().assertExists()
                 compose.onNodeWithText("Effects").performClick()
                 compose.onNodeWithText("Slowed + Reverb").assertExists()
                 compose.onNodeWithText("Speed & pitch").performClick()
@@ -424,6 +424,70 @@ class AndroidTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Minimize").assertExists()
         compose.onNodeWithTag("mini").assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun playerDockAndQueueTools() {
+        val song =
+            sample()
+                .copy(
+                    title = "Morning Light",
+                    artist = "Northern Skies",
+                    album = "After Hours",
+                    uri = "file:///music/test.flac",
+                )
+        val b = song.copy(id = "b", title = "B")
+        val c = song.copy(id = "c", title = "C")
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.repository.set(Keys.reduceMotion, true)
+            playback.db.synchronize(
+                listOf(song, b, c),
+                mapOf(song.id to "[00:05]Early light\n[00:05]Luz temprana\n[00:12]Over the water"),
+                emptyList(),
+            )
+        }
+        compose.runOnIdle {
+            playback.player.setMediaItem(song.item())
+            playback.insert(listOf(b))
+            playback.insert(listOf(c))
+            assertEquals(
+                listOf("a", "b", "c"),
+                List(3) { playback.player.getMediaItemAt(it).mediaId },
+            )
+            playback.player.seekTo(1245L)
+            playback.player.shuffleModeEnabled = true
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(380))
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("mini").performClick()
+        compose.onNodeWithContentDescription("Audio info").assertIsDisplayed()
+        compose.onAllNodesWithText("Morning Light").onLast().assertIsDisplayed()
+        capture(".player.png")
+        compose.onNodeWithContentDescription("Lyrics").performClick()
+        compose.onNodeWithContentDescription("Play or pause").assertIsDisplayed()
+        capture(".lyrics.png")
+        compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+        compose.onNodeWithContentDescription("Audio info").performClick()
+        compose.onNodeWithText("Audio signal specs").assertExists()
+        compose.onNodeWithText("Channels").assertExists()
+        compose.runOnIdle { playback.switchQueue("Gym") }
+        compose.waitUntil(10000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350))
+            playback.bridge.state.value.queueName == "Gym" &&
+                playback.bridge.state.value.ids.isEmpty()
+        }
+        compose.runOnIdle { playback.switchQueue("Main") }
+        compose.waitUntil(10000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350))
+            playback.bridge.state.value.queueName == "Main" &&
+                playback.bridge.state.value.ids.size == 3
+        }
+        assertEquals(1245L, playback.bridge.state.value.position)
+        assertTrue(playback.bridge.state.value.shuffle)
     }
 
     @Test

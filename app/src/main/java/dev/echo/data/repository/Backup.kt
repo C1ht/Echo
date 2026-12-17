@@ -99,10 +99,15 @@ class BackupEngine(private val dao: LibraryDao) {
         val cues = dao.allCues()
         val offsets = dao.lyricOffsets().filter { it.offset != 0L }
         val rules = dao.allRules()
-        val transport = dao.transport()
+        // The playing queue: the active saved queue, or the pre-1.5 Transport row before any.
+        val active =
+            dao.queues().firstOrNull { it.active }
+                ?: dao.transport()?.let {
+                    SavedQueue("Main", it.queue, it.index, it.position, 0, false, true)
+                }
         val queue =
-            transport
-                ?.let { runCatching { JSONArray(it.queue) }.getOrNull() }
+            active
+                ?.let { runCatching { JSONArray(it.ids) }.getOrNull() }
                 ?.let { a -> (0 until a.length()).map { a.optString(it) } }
                 .orEmpty()
         val used =
@@ -185,13 +190,13 @@ class BackupEngine(private val dao: LibraryDao) {
                 },
             )
             .apply {
-                if (transport != null && queue.isNotEmpty())
+                if (active != null && queue.isNotEmpty())
                     put(
                         "queue",
                         JSONObject()
                             .put("tracks", JSONArray(queue))
-                            .put("index", transport.index)
-                            .put("position", transport.position),
+                            .put("index", active.cursor)
+                            .put("position", active.position),
                     )
             }
             .put("preferences", BackupFormat.preferences(prefs))
@@ -389,8 +394,8 @@ class BackupEngine(private val dao: LibraryDao) {
                     }
 
             json.optJSONObject("queue")?.let { saved ->
-                val current =
-                    dao.transport()?.queue?.let { runCatching { JSONArray(it) }.getOrNull() }
+                val live = dao.queues().firstOrNull { it.active }
+                val current = live?.ids?.let { runCatching { JSONArray(it) }.getOrNull() }
                 val source = saved.optJSONArray("tracks") ?: JSONArray()
                 if (current != null && current.length() > 0) {
                     if (source.length() > 0) skip("queue")
@@ -406,8 +411,17 @@ class BackupEngine(private val dao: LibraryDao) {
                 // Point at the same track when it was matched, else at the next one that was.
                 val at = ids.take(index).count { it != null }.coerceAtMost(kept.lastIndex)
                 val position = if (ids[index] != null) saved.optLong("position") else 0L
-                dao.save(
-                    Transport(queue = JSONArray(kept).toString(), index = at, position = position)
+                // Into the active queue, which the player loads on resume (see resumeSaved).
+                dao.checkpoint(
+                    SavedQueue(
+                        live?.name ?: "Main",
+                        JSONArray(kept).toString(),
+                        at,
+                        position,
+                        live?.speed ?: 0,
+                        live?.shuffle ?: false,
+                        true,
+                    )
                 )
                 restored.merge("queued tracks", kept.size, Int::plus)
             }

@@ -5,8 +5,10 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.datastore.preferences.core.Preferences
+import coil.imageLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.echo.data.local.*
+import dev.echo.domain.usecase.SplitPolicy
 import javax.inject.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.awaitClose
@@ -18,8 +20,10 @@ data class Catalog(
     val entries: List<Entry> = emptyList(),
     val progress: Map<String, PodcastProgress> = emptyMap(),
     val lyrics: Map<String, Lyrics> = emptyMap(),
+    val split: SplitPolicy = SplitPolicy(),
+    val originals: List<Track> = emptyList(),
 ) {
-    val index by lazy { tracks.associateBy { it.id } }
+    val index by lazy { (originals + tracks).associateBy { it.id } }
 
     fun playlist(id: Long) = entries.filter { it.playlistId == id }.mapNotNull { index[it.trackId] }
 }
@@ -34,6 +38,28 @@ constructor(
     private val settings: Settings,
     private val analyzer: Analyzer,
 ) {
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun storage(clear: String = "") =
+        withContext(Dispatchers.IO) {
+            val loader = context.imageLoader
+            if (clear == "art") {
+                clearArtwork()
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+            if (clear == "peaks") {
+                dao.clearPeaks()
+                Waveform.clear()
+            }
+            val size =
+                artworkBytes() + (loader.memoryCache?.size ?: 0) + (loader.diskCache?.size ?: 0L)
+            val db =
+                listOf("echo.db", "echo.db-wal", "echo.db-shm").sumOf {
+                    context.getDatabasePath(it).length()
+                }
+            listOf(size, dao.peakSize(), db)
+        }
+
     // Track ids are file paths, so stats can guess missing artists like the catalog does.
     val recap =
         dao.recap()
@@ -63,17 +89,33 @@ constructor(
                 entries,
                 progress,
                 lyrics ->
+                val parents =
+                    tracks
+                        .asSequence()
+                        .filter { it.cueStart != null }
+                        .map { it.id.substringBeforeLast("#cue:") }
+                        .toHashSet()
                 Catalog(
-                        tracks,
-                        lists,
-                        entries,
-                        progress.associateBy { it.id },
-                        lyrics.associateBy { it.id },
-                    )
-                    // Build the id index here, off the main thread. Otherwise the first lookup
-                    // (EchoApp's composition) builds it on every emission, which comes every
-                    // few seconds while a podcast saves its progress.
-                    .also { it.index }
+                    tracks.filterNot { it.id in parents },
+                    lists,
+                    entries,
+                    progress.associateBy { it.id },
+                    lyrics.associateBy { it.id },
+                    originals = tracks.filter { it.id in parents },
+                )
+            }
+            .combine(
+                settings.flow
+                    .map {
+                        SplitPolicy(
+                            it[Keys.artistSplit].orEmpty(),
+                            it[Keys.genreSplit].orEmpty(),
+                            it[Keys.extractFeat] == true,
+                        )
+                    }
+                    .distinctUntilChanged()
+            ) { c, policy ->
+                c.copy(split = policy).also { it.index }
             }
             .flowOn(Dispatchers.Default)
     val rules = dao.rules()
@@ -115,6 +157,9 @@ constructor(
     suspend fun delete(id: Long) = dao.deleteList(id)
 
     suspend fun remove(list: Long, ordinal: Int) = dao.remove(list, ordinal)
+
+    suspend fun edit(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) =
+        settings.edit(transform)
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         settings.set(key, value)

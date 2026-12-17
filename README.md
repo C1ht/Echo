@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk"><img src="docs/media/download.svg" width="260" alt="Download Echo APK"></a><br>
-  <sub>Version 1.3 · Android 8.0+ · 28.0 MiB · Debug build for testing</sub>
+  <sub>Version 1.5 · Android 8.0+ · 28.9 MiB · Debug build for testing</sub>
 </p>
 
 <p align="center">
@@ -30,6 +30,17 @@
 </p>
 
 <br>
+
+## Echo 1.5
+
+Switch from a podcast to a gym playlist and back without losing your place. Open **Saved queues** in Library to create a queue for each activity. Echo saves the current song, position, speed and shuffle setting for each queue.
+
+- **Make headphones sound right.** Open Audio FX for center-out EQ controls, a live curve, a spectrum and parametric filters. Import an AutoEQ text profile or tune by ear. Save different settings for the speaker and headphones under **Audio output**.
+- **Follow the words.** Open Lyrics for translations, instrumental countdown dots, word highlighting and a seek bar. Tap the codec badge to inspect the file and output device.
+- **Explore your files.** Browse CUE tracks, search lyrics with typo tolerance, compare possible duplicates or choose **Often played together** on a song. Reorder Home and the bottom tabs from **Home & library**.
+- **Plan a listening session.** Repeat a track two, three or five times, or stop at a clock time, after a duration, or after a chosen number of tracks.
+
+[Read the 1.5 guide](GUIDE.md#echo-15-controls) · [Check update compatibility](GUIDE.md#updating-to-15)
 
 ## Your collection, on your phone
 
@@ -50,7 +61,7 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 | **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
 | **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file, word timings included. |
 | **Catch up on a show** | Resume an episode from Home, see time left, and let Echo queue the next unplayed episode. |
-| **Fall asleep to a book** | Set a timer or stop at the end of the current track. The volume fades over the last 20 seconds, and a shake adds ten minutes. |
+| **Fall asleep to a book** | Choose a 5, 15, 30 or 60 second fade. Shake to add ten minutes when enabled. |
 | **Drive** | Open **Drive mode** for big text and whole-screen gestures: swipe to skip, drag for volume, tap to pause. |
 | **Control it from anywhere** | Add the pill player, album card or turntable widget, or the Echo tile in Quick Settings. |
 | **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk and "- Topic" channel names from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
@@ -59,6 +70,16 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 **Audio formats:** FLAC, MP3, M4A, AAC, Opus, Ogg Vorbis, WAV, ALAC
 
 ## Screenshots
+
+<p align="center">
+  <img src="docs/media/player15.png" width="31%" alt="Echo 1.5 playing Morning Light in Turntable view, with the album title, quality badge and bottom controls.">
+  <img src="docs/media/lyrics15.png" width="31%" alt="Bilingual lyrics with an intro countdown and playback controls.">
+  <img src="docs/media/settings.png" width="31%" alt="Searchable settings including Audio output and Cache and storage.">
+</p>
+
+<details>
+<summary>Explore earlier screens from Echo 1.4</summary>
+<br>
 
 <table>
   <tr>
@@ -162,9 +183,13 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 </p>
 </details>
 
+</details>
+
 <sub>Screenshots use a sample library of invented artists and generated audio.</sub>
 
 ## Get started
+
+**Updating an existing installation?** Back up in **Settings → Drive mode & backup** first. Android checks the signing key. The root APK uses the same key as the previous root build. GitHub Actions creates its own debug keys. If Android rejects an update, keep the installed copy and its data.
 
 1. [Download the debug APK](https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk) on your Android device and open it to install. This is a development build.
 2. Open Echo and tap **Allow device audio**, or choose **Set up library → Add folder** to pick individual folders.
@@ -173,17 +198,16 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 ## A look inside Echo
 
 <p align="center">
-  <img src="docs/media/mix.png" width="30%" alt="Home filtered to Music, with the Daily mix, the High-Energy and Late Night Chill mixes and the Skip Radar card.">
-  <img src="docs/media/settings.png" width="30%" alt="Eight searchable settings categories, from appearance to drive mode and backup.">
+  <img src="docs/media/mix.png" width="30%" alt="Home shows a Daily mix with a stack of three covers and a play button.">
+  <img src="docs/media/featured.png" width="30%" alt="Home filtered to Podcasts, with a resume card showing the time left and a play button.">
   <img src="docs/media/library.png" width="30%" alt="Library with four color-coded smart playlists and a playlist collage.">
 </p>
 
 <details>
-<summary>First launch and Continue Listening</summary>
+<summary>First launch</summary>
 
 <p align="center">
   <img src="docs/media/home.png" width="30%" alt="Echo Home with All, Music, and Podcasts filters and buttons to set up the library or allow device audio.">
-  <img src="docs/media/featured.png" width="30%" alt="Home filtered to Podcasts, with a resume card showing the time left and a play button.">
 </p>
 
 </details>
@@ -191,10 +215,10 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 <details>
 <summary>Verify the download</summary>
 
-The SHA-256 checksum for the version 1.3 debug APK is
+The SHA-256 checksum for the version 1.5 debug APK is
 
 ```text
-f8d5026abadc9e4b3bcf6725c9feffda71f425a9c1573f7e07712e48d5162695
+437d23d552e4e6e4531a563459700a50232ecb304430d5c0a1529e133217406d
 ```
 
 </details>
