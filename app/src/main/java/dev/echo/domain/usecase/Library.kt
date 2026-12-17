@@ -15,7 +15,8 @@ constructor(
 ) {
     suspend fun backUp(uri: android.net.Uri) = backup.write(uri)
 
-    suspend fun restore(uri: android.net.Uri) = backup.read(uri)
+    /** Restores a backup, then rescans, since it may bring folder rules and the whitelist. */
+    suspend fun restore(uri: android.net.Uri) = backup.read(uri).also { repo.refresh() }
 
     suspend fun load(uri: android.net.Uri, db: dev.echo.data.repository.Catalog) =
         files.read(uri, db)
