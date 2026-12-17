@@ -94,6 +94,7 @@ constructor(@ApplicationContext private val context: Context, private val scanne
     suspend fun save(t: Track, changes: Map<String, String>, cover: Cover?) =
         withContext(Dispatchers.IO) {
             lock.withLock {
+                require(t.cueStart == null) { "Edit the CUE sheet to change this title" }
                 val uri = Uri.parse(t.uri)
                 val backup =
                     File.createTempFile(

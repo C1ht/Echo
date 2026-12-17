@@ -240,7 +240,7 @@ fun EchoApp(vm: MainViewModel) {
     LaunchedEffect(active?.art, prefs[Keys.accent], theme) {
         val fixed =
             prefs[Keys.accent]
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.matches(Regex("[a-fA-F0-9]{6}")) }
                 ?.let { Color(android.graphics.Color.parseColor("#$it")) }
         val palette =
             if (theme == "Artwork")
@@ -252,7 +252,7 @@ fun EchoApp(vm: MainViewModel) {
             Color(
                 palette?.dominantSwatch?.rgb
                     ?: palette?.darkVibrantSwatch?.rgb
-                    ?: 0xff324336.toInt()
+                    ?: 0xff363648.toInt()
             )
         val vibrant =
             fixed
@@ -262,6 +262,7 @@ fun EchoApp(vm: MainViewModel) {
                         ?: palette?.dominantSwatch?.rgb
                         ?: Mint.toArgb()
                 )
+        val tone = if (fixed == null && vibrant.mutedCover()) Color(0xffb7acff) else vibrant
         colors =
             (when (theme) {
                 "Light" -> Color(0xffdcebd8)
@@ -269,8 +270,8 @@ fun EchoApp(vm: MainViewModel) {
                 "AMOLED" -> Color.Black
                 else -> lerp(dark, Color.Black, if (dark.luminance() > .25f) .65f else .23f)
             }) to
-                (if (light) lerp(vibrant, Color.Black, .60f)
-                else if (vibrant.luminance() < .42f) lerp(vibrant, Color.White, .56f) else vibrant)
+                (if (light) lerp(tone, Color.Black, .60f)
+                else if (tone.luminance() < .42f) lerp(tone, Color.White, .56f) else tone)
     }
     val tint by animateColorAsState(colors.first, tween(650), label = "Cover tint")
     val accent by animateColorAsState(colors.second, tween(650), label = "Accent")
@@ -293,6 +294,9 @@ fun EchoApp(vm: MainViewModel) {
             if (light)
                 lightColorScheme(
                     primary = accent,
+                    secondary = accent,
+                    secondaryContainer = accent,
+                    onSecondaryContainer = if (light) Color.White else Color.Black,
                     onPrimary = Color.White,
                     background = bg,
                     surface = Color.White,
@@ -302,6 +306,9 @@ fun EchoApp(vm: MainViewModel) {
             else
                 darkColorScheme(
                     primary = accent,
+                    secondary = accent,
+                    secondaryContainer = accent,
+                    onSecondaryContainer = if (light) Color.White else Color.Black,
                     onPrimary = Color.Black,
                     background = bg,
                     surface = if (theme == "AMOLED") Color.Black else Color(0xFF181818),

@@ -24,7 +24,22 @@ interface PlaybackRepository {
 
     fun repeat()
 
+    val peaks: StateFlow<Float>
+    val spectrum: StateFlow<List<Float>>
+
     fun sleep(minutes: Int)
+
+    fun until(epoch: Long)
+
+    fun repeatTimes(times: Int)
+
+    fun insert(items: List<Track>)
+
+    fun setQueueSpeed(steps: Int)
+
+    fun switchQueue(name: String)
+
+    fun dropQueue(name: String)
 
     fun loop(action: LoopAction)
 

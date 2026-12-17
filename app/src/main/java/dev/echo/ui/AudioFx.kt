@@ -11,11 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.echo.data.local.*
 import dev.echo.playback.*
 import kotlin.math.roundToInt
 
-private val tabs = listOf("Equalizer", "Effects", "Speed & pitch")
+private val tabs = listOf("Equalizer", "Effects", "Speed & pitch", "Output")
 
 /** The Now Playing tune button opens this: equalizer, sound effects, and speed in one sheet. */
 @Composable
@@ -26,6 +27,10 @@ fun AudioFx(initial: String) {
     when (tab) {
         "Equalizer" -> EqualizerSheet()
         "Effects" -> EffectsPanel()
+        "Output" ->
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                OutputPanel { tab = "Equalizer" }
+            }
         else -> SpeedPanel()
     }
 }
@@ -43,7 +48,7 @@ fun FxSlider(
     val vm = VM.current
     val stored = Pref.current[key] ?: default
     var draft by remember(stored) { mutableFloatStateOf(stored.toFloat()) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.target(label), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Label(format(draft.roundToInt()), color = Accent)
     }
@@ -79,7 +84,12 @@ private fun EffectsPanel() {
         FxSlider("Room size", Keys.reverbRoom, 50, 0..100) { "$it %" }
         FxSlider("Decay", Keys.reverbDecay, 1500, 100..7000) { "%.1f s".format(it / 1000f) }
         Section("Sound")
-        FxSlider("Bass boost", Keys.bassBoost, if (p[Keys.preset] == "Bass Boost") 350 else 0, 0..1000) {
+        FxSlider(
+            "Bass boost",
+            Keys.bassBoost,
+            if (p[Keys.preset] == "Bass Boost") 350 else 0,
+            0..1000,
+        ) {
             if (it == 0) "Off" else "${it / 10} %"
         }
         FxSlider(
@@ -113,14 +123,18 @@ private fun EffectsPanel() {
 @Composable
 private fun SpeedPanel() {
     val vm = VM.current
-    val prefs = Pref.current
     val t = Active.current
     if (t == null) {
         Text("Play something to change its speed and pitch.", Modifier.padding(20.dp), color = Dim)
         return
     }
     val key = if (t.podcast) Keys.speed(t.folder) else Keys.musicSpeed
-    val speed = prefs[key] ?: 20
+    fun choose(value: Int) {
+        vm.audio.setQueueSpeed(value)
+        vm.set(key, value)
+    }
+    val now = vm.audio.state.collectAsStateWithLifecycle()
+    val speed by now.select { it.speed }
     var draft by remember(speed) { mutableFloatStateOf(speed.toFloat()) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Label(if (t.podcast) "Speed · " + t.folder + " · saved for this show" else "Music speed")
@@ -130,21 +144,23 @@ private fun SpeedPanel() {
             { draft = it },
             valueRange = 10f..60f,
             steps = 49,
-            onValueChangeFinished = { vm.set(key, draft.roundToInt()) },
+            onValueChangeFinished = { choose(draft.roundToInt()) },
         )
         Row {
-            TextButton(onClick = { vm.set(key, (speed - 1).coerceAtLeast(10)) }) { Text("−0.05×") }
+            TextButton(onClick = { choose((speed - 1).coerceAtLeast(10)) }) { Text("−0.05×") }
             TextButton(
                 onClick = {
-                    vm.set(key, 20)
+                    choose(20)
                     vm.set(Keys.pitch, 0)
                 }
             ) {
                 Text("Reset")
             }
-            TextButton(onClick = { vm.set(key, (speed + 1).coerceAtMost(60)) }) { Text("+0.05×") }
+            TextButton(onClick = { choose((speed + 1).coerceAtMost(60)) }) { Text("+0.05×") }
         }
-        Adjust("Pitch · semitones", prefs[Keys.pitch] ?: 0, -12..12) { vm.set(Keys.pitch, it) }
+        Adjust("Pitch · semitones", Pref.current[Keys.pitch] ?: 0, -12..12) {
+            vm.set(Keys.pitch, it)
+        }
         LoopPanel()
         if (!t.podcast) FadeSettings()
         SilenceSettings()
@@ -161,11 +177,7 @@ fun SilenceSettings() {
         val level = SilenceLevel.of(p)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SilenceLevel.entries.forEach {
-                FilterChip(
-                    it == level,
-                    { vm.set(Keys.silenceLevel, it.name) },
-                    { Text(it.label) },
-                )
+                FilterChip(it == level, { vm.set(Keys.silenceLevel, it.name) }, { Text(it.label) })
             }
         }
         Label(level.detail)

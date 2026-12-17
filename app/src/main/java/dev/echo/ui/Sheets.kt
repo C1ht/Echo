@@ -19,11 +19,10 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -91,7 +90,9 @@ fun Sheets(name: String) {
     ) {
         Title(
             when (name) {
-                "Audio", "Speed", "Equalizer" -> "Audio FX"
+                "Audio",
+                "Speed",
+                "Equalizer" -> "Audio FX"
                 else -> name
             },
             Modifier.padding(start = 20.dp, bottom = 15.dp),
@@ -99,9 +100,11 @@ fun Sheets(name: String) {
         when (name) {
             "Mix builder" -> MixBuilder()
             "Daily mix" -> DailyMixOptions()
-            "Equalizer", "Audio" -> AudioFx("Equalizer")
+            "Equalizer",
+            "Audio" -> AudioFx("Equalizer")
             "Speed" -> AudioFx("Speed & pitch")
             "Queue" -> Queue(now)
+            "Saved queues" -> SavedQueues(now)
             "Chapters" ->
                 if (t != null) {
                     var chapters by remember(t.id) { mutableStateOf(emptyList<Chapter>()) }
@@ -124,7 +127,11 @@ fun Sheets(name: String) {
                                     .padding(horizontal = 21.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Label(clock(c.start), Modifier.width(72.dp), if (playing) Accent else Dim)
+                                Label(
+                                    clock(c.start),
+                                    Modifier.width(72.dp),
+                                    if (playing) Accent else Dim,
+                                )
                                 Text(
                                     c.title,
                                     color = if (playing) Accent else Ink,
@@ -134,38 +141,12 @@ fun Sheets(name: String) {
                         }
                     }
                 }
-            "Sleep timer" -> {
-                // Compared as text, so the sheet recomposes once a second, not on every update.
-                val cancel by now.select {
-                    when {
-                        it.sleep == 0L -> null
-                        it.sleep < 0 -> "Cancel end of track"
-                        else -> "Cancel · ${clock(it.sleep)} left"
-                    }
-                }
-                cancel?.let { label ->
-                    Action(label, Icons.Rounded.Close) {
-                        vm.audio.sleep(0)
-                        close()
-                    }
-                }
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    Toggle("Shake phone to add 10 minutes", Keys.shake, true)
-                    Label("Playback fades out over the last 20 seconds.")
-                }
-                listOf(5, 15, 30, 45, 60, -1).forEach {
-                    Action(
-                        if (it < 0) "End of current track" else "$it minutes",
-                        Icons.Rounded.Bedtime,
-                    ) {
-                        vm.audio.sleep(it)
-                        close()
-                    }
-                }
-            }
+            "Sleep timer" -> SleepPanel(now, ::close)
+            "Audio signal specs" -> t?.let { SignalPanel(it, now) }
+            "Repeat" -> RepeatPanel(now, ::close)
             "Edit album tracks" ->
                 LazyColumn {
-                    items(nav.menu?.items.orEmpty()) { item ->
+                    items(nav.menu?.items.orEmpty().filter { it.cueStart == null }) { item ->
                         Action(item.title, Icons.Rounded.Edit) {
                             nav.editor = item
                             close()
@@ -188,6 +169,10 @@ fun Sheets(name: String) {
                         }
                         val track = s.cover
                         if (s.single && track != null) {
+                            Action("Often played together", Icons.Rounded.Radio) {
+                                vm.coListening(track)
+                                close()
+                            }
                             Action(
                                 if (track.favorite) "Remove from favorites" else "Add to favorites",
                                 Icons.Rounded.Favorite,
@@ -260,6 +245,13 @@ fun Sheets(name: String) {
                             vm.audio.queue(s.items, true)
                             close()
                         }
+                        Action(
+                            "Insert after latest inserted",
+                            Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        ) {
+                            vm.audio.insert(s.items)
+                            close()
+                        }
                         Action("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) {
                             vm.audio.queue(s.items, false)
                             close()
@@ -273,7 +265,7 @@ fun Sheets(name: String) {
                                 nav.drive = true
                                 close()
                             }
-                        if (s.single && track != null)
+                        if (s.single && track != null && track.cueStart == null)
                             Action("Edit tags", Icons.Rounded.Edit) {
                                 nav.editor = track
                                 close()
@@ -330,12 +322,16 @@ fun Queue(now: State<Now>) {
     var dragged by remember { mutableIntStateOf(-1) }
     var offset by remember { mutableFloatStateOf(0f) }
     val localScope = rememberCoroutineScope()
+    val queueName by now.select { it.queueName }
+    Action("Switch queue · " + queueName, Icons.AutoMirrored.Rounded.QueueMusic) {
+        nav.sheet = "Saved queues"
+    }
     Action("Save queue as playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) {
         nav.save = ids.mapNotNull(data.index::get)
         nav.sheet = ""
     }
     LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.74f), state = list) {
-        itemsIndexed(ids) { i, id ->
+        itemsIndexed(ids, key = { i, id -> "$i:$id" }) { i, id ->
             val t = data.index[id]
             var x by remember(id) { mutableFloatStateOf(0f) }
             Row(
@@ -386,9 +382,7 @@ fun Queue(now: State<Now>) {
                                 onDragEnd = {
                                     vm.audio.move(
                                         i,
-                                        (i + (offset / height).roundToInt()).coerceIn(
-                                            ids.indices
-                                        ),
+                                        (i + (offset / height).roundToInt()).coerceIn(ids.indices),
                                     )
                                     dragged = -1
                                 },

@@ -38,6 +38,104 @@ class PlaybackTest {
         )
 
     @Test
+    fun splitGroupsAndFuzzyLyrics() {
+        val song = first.copy(artist = "Ana ft. Bo", albumArtist = "Ana", genre = "Pop; Electronic")
+        val catalog =
+            Catalog(
+                tracks = listOf(song),
+                split = SplitPolicy("/", ";", true),
+                lyrics =
+                    mapOf(
+                        "a" to
+                            Lyrics(
+                                "a",
+                                "[00:04.00]Sun<00:05.00>light over\n[00:06.00]the river",
+                                200,
+                            )
+                    ),
+            )
+        assertEquals(listOf("Ana", "Bo"), catalog.groups("Artists").map { it.title })
+        assertEquals(2, catalog.groups("Genres").size)
+        assertEquals("a", catalog.search("sunligth over the river", "Lyrics").single().key)
+        assertTrue(catalog.search("absent", "Lyrics").isEmpty())
+    }
+
+    @Test
+    fun cueSingleFileSegments() {
+        val cue =
+            "FILE \"album.flac\" WAVE\n TRACK 01 AUDIO\n TITLE \"First\"\n INDEX 01 00:00:00\n TRACK 02 AUDIO\n TITLE \"Last\"\n INDEX 01 00:30:15"
+        val parts = CueSheet.split(first.copy(path = "/album.flac"), cue)
+        assertEquals(listOf("First", "Last"), parts.map { it.title })
+        assertEquals(30200L, parts[1].cueStart)
+        assertEquals(60000L, parts.sumOf { it.duration })
+        assertTrue(CueSheet.split(first, cue).isEmpty())
+        assertTrue(
+            CueSheet.split(first.copy(path = "/album.flac"), cue.replace("30:15", "00:00"))
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun introAndBilingualLines() {
+        val lines =
+            focusLines(LyricsParser.parse("[00:05.00]Hello\n[00:05.00]Hola\n[00:18.00]Again"))
+        assertTrue(lines.first().gap)
+        assertEquals("Hola", lines[1].translation)
+        assertTrue(lines[2].gap)
+        assertEquals(18000L, lines.last().time)
+    }
+
+    @Test
+    fun listeningHistoryAndDuplicates() {
+        val b = first.copy(id = "b", title = "Titel", duration = 61100)
+        val c = first.copy(id = "c", duration = 74000)
+        assertEquals(listOf(first, b), duplicates(listOf(c, first, b)).single().items)
+        val library = listOf(first, b, c).associateBy { it.id }
+        val history =
+            listOf(
+                PlayHistory(1, "a", 0),
+                PlayHistory(2, "b", 120000),
+                PlayHistory(3, "c", 3600000),
+            )
+        assertEquals(listOf(first, b), together(first, history, library))
+        assertEquals(
+            3,
+            memories(history, java.time.LocalDate.of(1970, 2, 2), java.time.ZoneOffset.UTC).size,
+        )
+    }
+
+    @Test
+    fun apoFilterResponse() {
+        val profile =
+            Apo.read(
+                "Preamp: -3.2 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1.0\nFilter 2: OFF PK Fc 300 Hz Gain -1 dB Q 1"
+            )
+        assertEquals(-3.2f, profile.preamp)
+        assertEquals(profile.bands, Apo.read(Apo.encode(profile.bands)).bands)
+        val filter = Biquad(profile.bands.single(), 48000)
+        var peak = 0.0
+        repeat(4800) {
+            val y = filter.sample(kotlin.math.sin(2 * Math.PI * it / 48))
+            if (it > 2400) peak = maxOf(peak, y)
+        }
+        assertEquals(1.995, peak, .01)
+        assertTrue(runCatching { Apo.read("Filter: ON PK Fc 1000 Hz Gain 0 dB Q 0") }.isFailure)
+        assertEquals(3, Apo.read("GraphicEQ: 50 -2; 100 0; 200 3").bands.size)
+    }
+
+    @Test
+    fun spectrumIsDrivenByPcm() {
+        val fft = Spectrum()
+        var bins = listOf<Float>()
+        repeat(512) { i ->
+            fft.push(kotlin.math.sin(2 * Math.PI * i * 10 / 512))?.let { bins = it }
+        }
+        assertEquals(32, bins.size)
+        assertTrue(bins[6] > .9f)
+        assertTrue(bins.last() < .01f)
+    }
+
+    @Test
     fun groupingAndSearch() {
         val b = first.copy(id = "b", artist = "Guest")
         val c =

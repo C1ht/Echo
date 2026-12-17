@@ -2,6 +2,8 @@ package dev.echo.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -9,15 +11,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.*
@@ -44,6 +45,8 @@ fun Backdrop(t: Track?, preview: Boolean = false, content: @Composable () -> Uni
                     .background(Brush.verticalGradient(listOf(Color.Transparent, base.copy(.72f))))
             )
         }
+        if (tint.mutedCover() && p.themeName() == "Artwork" && mode != "Solid")
+            AmbientMesh(Modifier.matchParentSize())
         if (ambient)
             ColorFlow(
                 Modifier.matchParentSize(),
@@ -78,7 +81,7 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
     val shape = RoundedCornerShape(radius)
     val color =
         when {
-            glass -> Ink.copy(if (primary) .24f else .12f)
+            glass && !primary -> Ink.copy(.12f)
             primary -> Accent
             expressive -> Accent.copy(.16f)
             else -> Color.Transparent
@@ -101,7 +104,7 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
             icon,
             label,
             Modifier.size(if (primary) 44.dp else 32.dp),
-            tint = if (primary && !glass) OnAccent else Ink,
+            tint = if (primary) OnAccent else Ink,
         )
     }
 }
@@ -129,8 +132,10 @@ fun TimelineSlider(
     Box(
         Modifier.fillMaxWidth().pointerInput(hold, limit) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                // Runs before the slider sees the event, so the caller knows tap from drag on release.
+                val down =
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // Runs before the slider sees the event, so the caller knows tap from drag on
+                // release.
                 moved(false)
                 val released =
                     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -138,7 +143,10 @@ fun TimelineSlider(
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            if (
+                                (change.position - down.position).getDistance() >
+                                    viewConfiguration.touchSlop
+                            ) {
                                 moved(true)
                                 break
                             }
@@ -197,11 +205,10 @@ private fun TimelineBody(
     val context = LocalContext.current
     val vm = VM.current
     val waveform = style == "SoundCloud"
-    val wave = style == "Expressive" && Pref.current.motionEnabled()
+    val wave = style == "Expressive"
+    val animate = Pref.current.motionEnabled()
     var peaks by remember(track.uri, track.stamp, waveform) { mutableStateOf<FloatArray?>(null) }
-    LaunchedEffect(track.uri, track.stamp, waveform) {
-        if (waveform) peaks = vm.peaks(track)
-    }
+    LaunchedEffect(track.uri, track.stamp, waveform) { if (waveform) peaks = vm.peaks(track) }
     val limit = duration.coerceAtLeast(1).toFloat()
     val progress = (position / limit).coerceIn(0f, 1f)
     if (!wave && (!waveform || peaks == null)) {
@@ -215,7 +222,7 @@ private fun TimelineBody(
             label = "Wave height",
         )
     val phase =
-        if (playing && wave)
+        if (playing && wave && animate)
             rememberInfiniteTransition(label = "Playback")
                 .animateFloat(
                     0f,
@@ -224,10 +231,7 @@ private fun TimelineBody(
                     label = "Wave phase",
                 )
         else null
-    val active =
-        if (waveform)
-            (if (Pref.current.themeName() == "Light") Color(0xffbf4400) else Color(0xffff884b))
-        else Accent
+    val active = Accent
     val quiet = Ink.copy(.28f)
     // Reused across frames: the wave redraws at the display rate while playing.
     val path = remember { Path() }
@@ -262,26 +266,29 @@ private fun TimelineBody(
                         )
                     }
                 } else {
-                    val gap = 8.dp.toPx()
-                    if (x + gap < size.width)
-                        drawLine(
-                            quiet,
-                            Offset(x + gap, y),
-                            Offset(size.width, y),
-                            4.dp.toPx(),
-                            StrokeCap.Round,
-                        )
-                    if (x > gap) {
-                        path.rewind()
-                        val a = amplitude.value * 4.dp.toPx()
-                        val angle = phase?.value ?: 0f
-                        val k = (2 * PI / 32.dp.toPx()).toFloat()
-                        for (i in 0..(x - gap).toInt() step 2) {
-                            val dy = y + a * sin(k * i - angle)
-                            if (i == 0) path.moveTo(0f, dy) else path.lineTo(i.toFloat(), dy)
-                        }
-                        drawPath(path, active, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+                    val gap = 6.dp.toPx()
+                    path.rewind()
+                    val a = amplitude.value * 5.dp.toPx()
+                    val angle = phase?.value ?: 0f
+                    val k = (2 * PI / 36.dp.toPx()).toFloat()
+                    for (i in 0..size.width.toInt() step 2) {
+                        val dy = y + a * sin(k * i - angle)
+                        if (i == 0) path.moveTo(0f, dy) else path.lineTo(i.toFloat(), dy)
                     }
+                    val widthPx = size.width
+                    val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                    if (x + gap < widthPx)
+                        clipRect(left = x + gap) {
+                            drawPath(path, active.copy(.38f), style = stroke)
+                        }
+                    if (x > gap)
+                        clipRect(right = x - gap) {
+                            drawPath(
+                                path,
+                                active,
+                                style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
                 }
             }
         },

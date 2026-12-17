@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
@@ -26,10 +27,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -88,8 +89,14 @@ fun Home() {
     val p = Pref.current
     val date = java.time.LocalDate.now().toEpochDay()
     val mix = rememberDailyMix(date)
-    LaunchedEffect(db, filter) { sections = withContext(Dispatchers.Default) { db.home(filter) } }
-    val scan by vm.scan.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle(emptyList())
+    LaunchedEffect(db, filter, history, date) {
+        sections =
+            withContext(Dispatchers.Default) {
+                db.home(filter, memories(history, java.time.LocalDate.ofEpochDay(date)))
+            }
+    }
+    val ordering = orderedNames(p[Keys.homeOrder], homeSections)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Top("Home") {
@@ -104,95 +111,102 @@ fun Home() {
                 Chips(listOf("All", "Music", "Podcasts"), filter) { filter = it }
             }
         }
-        if (scan.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        item("Analysis") { AnalysisPill() }
         if (db.tracks.isEmpty()) item { Welcome() }
         else if (sections.isNotEmpty() && sections.values.all { it.isEmpty() })
             item { Empty("No $filter found. Check your folder rules in Settings.") }
-        val ongoing = sections["Continue Listening"].orEmpty()
-        if (p.homeVisible("Continue Listening") && ongoing.isNotEmpty())
-            item {
-                Title(
-                    "Continue Listening",
-                    Modifier.padding(start = 18.dp, top = 22.dp, bottom = 12.dp),
-                    22,
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    itemsIndexed(ongoing, key = { _, s -> s.key }) { i, s ->
-                        s.cover?.let { FeaturedEpisode(it, ongoing.size > 1, i) }
+        ordering
+            .filter { p.homeVisible(it) }
+            .forEach { section ->
+                val ongoing = sections["Continue Listening"].orEmpty()
+                if (section == "Continue Listening" && ongoing.isNotEmpty())
+                    item(section) {
+                        Title(
+                            "Continue Listening",
+                            Modifier.padding(start = 18.dp, top = 22.dp, bottom = 12.dp),
+                            22,
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            itemsIndexed(ongoing, key = { _, s -> s.key }) { i, s ->
+                                s.cover?.let { FeaturedEpisode(it, ongoing.size > 1, i) }
+                            }
+                        }
                     }
-                }
-            }
-        if (mix.isNotEmpty() && filter != "Podcasts") item { DailyMix(mix) }
-        if (filter != "Podcasts") item { SmartMixes() }
-        if (filter != "Podcasts") item { SkipRadarCard() }
-        if (
-            db.tracks.isNotEmpty() &&
-                sections.values.any { it.isNotEmpty() } &&
-                sections.none { p.homeVisible(it.key) && it.value.isNotEmpty() } &&
-                (filter == "Podcasts" || mix.isEmpty())
-        )
-            item { Empty("Enable more sections in Settings → Home & library.") }
-        if (p.homeVisible("Recents"))
-            item {
-                Column(
-                    Modifier.arrive(2).padding(start = 16.dp, end = 16.dp, top = 21.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sections["Recents"].orEmpty().chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { s ->
-                                Row(
-                                    Modifier.weight(1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Raised)
-                                        .cardPress(
-                                            onClick = { nav.open(s, vm) },
-                                            onLongClick = { nav.options(s) },
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ShelfArt(s, Modifier.size(60.dp), 0)
-                                    Text(
-                                        s.title,
-                                        Modifier.padding(horizontal = 9.dp),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        lineHeight = 16.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                if (section == "Daily mix" && mix.isNotEmpty() && filter != "Podcasts")
+                    item(section) { DailyMix(mix) }
+                if (section == "Smart mixes" && filter != "Podcasts") item(section) { SmartMixes() }
+                if (section == "Skip Radar" && filter != "Podcasts")
+                    item(section) { SkipRadarCard() }
+                if (section == "Recents" && sections["Recents"].orEmpty().isNotEmpty())
+                    item(section) {
+                        Column(
+                            Modifier.arrive(2).padding(start = 16.dp, end = 16.dp, top = 21.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            sections["Recents"].orEmpty().chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { s ->
+                                        Row(
+                                            Modifier.weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(Raised)
+                                                .cardPress(
+                                                    onClick = { nav.open(s, vm) },
+                                                    onLongClick = { nav.options(s) },
+                                                ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ShelfArt(s, Modifier.size(60.dp), 0)
+                                            Text(
+                                                s.title,
+                                                Modifier.padding(horizontal = 9.dp),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                lineHeight = 16.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                }
-            }
-        sections
-            .filter {
-                p.homeVisible(it.key) &&
-                    it.key !in listOf("Recents", "Continue Listening") &&
-                    it.value.isNotEmpty()
-            }
-            .forEach { (name, list) ->
-                // Every shelf section has the same layout, so scrolling reuses one for the next.
-                item(contentType = "Shelves") {
-                    Title(name, Modifier.padding(start = 18.dp, top = 24.dp, bottom = 13.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        itemsIndexed(list) { i, shelf ->
-                            Tile(shelf, Modifier.width(151.dp).arrive(i + 2)) {
-                                nav.open(shelf, vm)
+                sections
+                    .filter {
+                        section == it.key &&
+                            it.key !in listOf("Recents", "Continue Listening") &&
+                            it.value.isNotEmpty()
+                    }
+                    .forEach { (name, list) ->
+                        // Every shelf section has the same layout, so scrolling reuses one for the
+                        // next.
+                        item(key = name, contentType = "Shelves") {
+                            Title(
+                                name,
+                                Modifier.padding(start = 18.dp, top = 24.dp, bottom = 13.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                itemsIndexed(list, key = { _, s -> s.kind + ":" + s.key }) {
+                                    i,
+                                    shelf ->
+                                    Tile(shelf, Modifier.width(151.dp).arrive(i + 2)) {
+                                        nav.open(shelf, vm)
+                                    }
+                                }
                             }
                         }
                     }
-                }
             }
+        if (ordering.none { p.homeVisible(it) })
+            item { Empty("Enable sections in Settings → Home & library.") }
     }
 }
 
@@ -268,6 +282,12 @@ fun Tile(s: Shelf, modifier: Modifier, click: () -> Unit) {
 
 @Composable
 fun ShelfRow(s: Shelf, index: Int = 0, click: () -> Unit) {
+    if (s.single && s.cover != null) SwipeTrack(s.cover!!) { ShelfRowBody(s, index, click) }
+    else ShelfRowBody(s, index, click)
+}
+
+@Composable
+private fun ShelfRowBody(s: Shelf, index: Int, click: () -> Unit) {
     val nav = Nav.current
     val dense = Pref.current[Keys.dense] == true
     val active = s.single && s.key == Active.current?.id
@@ -333,6 +353,7 @@ fun Search() {
     val text by vm.query.collectAsStateWithLifecycle()
     val category by vm.category.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
+    val searchMode = Pref.current[Keys.searchPlay]
     Top("Search")
     OutlinedTextField(
         text,
@@ -372,7 +393,8 @@ fun Search() {
         else
             LazyVerticalGrid(
                 GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding =
+                    PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 44.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -418,8 +440,15 @@ fun Search() {
                 .groupBy { it.kind }
                 .forEach { (kind, list) ->
                     item(contentType = "Heading") { Title(kind, Modifier.padding(16.dp), 19) }
-                    itemsIndexed(list, contentType = { _, _ -> "Row" }) { i, s ->
-                        ShelfRow(s, i) { nav.open(s, vm) }
+                    itemsIndexed(
+                        list,
+                        key = { _, s -> kind + ":" + s.key },
+                        contentType = { _, _ -> "Row" },
+                    ) { i, s ->
+                        ShelfRow(s, i) {
+                            if (!s.single) nav.open(s, vm)
+                            else vm.playResult(s.cover!!, results, searchMode)
+                        }
                     }
                 }
         }
@@ -474,6 +503,7 @@ fun LibraryScreen() {
                     }
                 (if (category == "Playlists") db.smart(source) else emptyList()) +
                     (if (category == "Folders") folderChildren(source, path)
+                        else if (category == "Duplicates") duplicates(source)
                         else db.groups(category, source))
                         .ordered(sort)
             }
@@ -484,11 +514,27 @@ fun LibraryScreen() {
         if (category == "Playlists")
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
         if (folder) FolderOptions(path, rows)
-        else Btn(Icons.Rounded.Radar, SKIP_RADAR) { nav.category = SKIP_RADAR }
+        else
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(SKIP_RADAR) } },
+                state = rememberTooltipState(),
+            ) {
+                Btn(Icons.Rounded.History, SKIP_RADAR) { nav.category = SKIP_RADAR }
+            }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
     Chips(
-        listOf("Playlists", "Artists", "Albums", "Songs", "Podcasts", "Folders", "Genres"),
+        listOf(
+            "Playlists",
+            "Artists",
+            "Albums",
+            "Songs",
+            "Podcasts",
+            "Folders",
+            "Genres",
+            "Duplicates",
+        ),
         category,
     ) {
         nav.category = it
@@ -518,6 +564,7 @@ fun LibraryScreen() {
             }
         }
         Spacer(Modifier.weight(1f))
+        Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Saved queues") { nav.sheet = "Saved queues" }
         Btn(
             if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
             "Change layout",
@@ -529,13 +576,14 @@ fun LibraryScreen() {
     if (rows.isEmpty())
         Empty(
             if (category == "Playlists") "Tap + to create a playlist."
+            else if (category == "Duplicates")
+                "No similar titles within 1.5 seconds of the same duration."
             else "No items here. Manage your folders in Settings."
         )
     // Read through State, so the row click lambdas stay the same when rows rebuild and rows
     // whose shelf is unchanged can skip recomposition.
-    val singles by rememberUpdatedState(
-        remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } }
-    )
+    val singles by
+        rememberUpdatedState(remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } })
     fun open(s: Shelf) {
         when {
             s.kind == "Folders" -> nav.folder = s.key
@@ -547,13 +595,21 @@ fun LibraryScreen() {
         if (grid)
             LazyVerticalGrid(
                 GridCells.Adaptive(140.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding =
+                    PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 44.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(17.dp),
             ) {
-                gridItems(rows) { i, s -> Tile(s, Modifier.fillMaxWidth().arrive(i)) { open(s) } }
+                gridItems(rows, key = { _, s -> s.kind + ":" + s.key }) { i, s ->
+                    Tile(s, Modifier.fillMaxWidth().arrive(i)) { open(s) }
+                }
             }
-        else LazyColumn { itemsIndexed(rows) { i, s -> ShelfRow(s, i) { open(s) } } }
+        else
+            LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+                itemsIndexed(rows, key = { _, s -> s.kind + ":" + s.key }) { i, s ->
+                    ShelfRow(s, i) { open(s) }
+                }
+            }
     }
 }
 
@@ -624,7 +680,10 @@ fun Detail(group: Shelf) {
                 PlayButtons(items)
             }
         }
-        itemsIndexed(items, contentType = { _, _ -> "Row" }) { i, t ->
+        itemsIndexed(items, key = { i, t -> "$i:" + t.id }, contentType = { _, _ -> "Row" }) { i, t
+            ->
+            if (group.kind == "Duplicates")
+                Text(t.path, Modifier.padding(horizontal = 18.dp), color = Dim, fontSize = 12.sp)
             ShelfRow(t.row(), i) { vm.play(queue, i, explicit = group.kind == "Playlists") }
         }
     }

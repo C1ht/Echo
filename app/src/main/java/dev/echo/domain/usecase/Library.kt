@@ -50,6 +50,8 @@ constructor(
 
     suspend fun storeLyrics(track: Track, text: String) = lyrics.store(track, text)
 
+    suspend fun storage(clear: String) = repo.storage(clear)
+
     suspend fun peaks(track: Track) = repo.peaks(track)
 
     fun cues(track: Track) = repo.cues(track.id)
@@ -69,6 +71,9 @@ constructor(
     suspend fun delete(id: Long) = repo.delete(id)
 
     suspend fun remove(list: Long, ordinal: Int) = repo.remove(list, ordinal)
+
+    suspend fun edit(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) =
+        repo.edit(transform)
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) = repo.set(key, value)
 

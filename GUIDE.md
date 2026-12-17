@@ -13,11 +13,38 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The debug build uses Android's development signing key. Keep a separate private signing key for distribution. Review the decoder license below before redistributing binaries.
 
-## Updating from 1.0 to 1.3
+## Updating to 1.5
 
-Install the signed 1.4 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Versions 1.1 through 1.3 use the same schema. Updating from 1.0 adds a monthly listening-time table and leaves the existing tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
+Install the signed 1.5 APK over the existing installation. Keep the existing app installed. Android requires the same signing certificate for an update. A build on a different development machine typically uses a different debug key. Versions 1.1 through 1.3 use the same schema. Updating from 1.0 adds a monthly listening-time table and leaves the existing tables intact. Existing seven-band custom curves are interpolated onto the ten new frequencies.
 
 Version 1.4 moves the database from schema 2 to 4 with Room auto-migrations. It adds tables for decoded waveform peaks, hot cues, early skips and measured tempo and loudness. Existing tables and their data stay as they are. After the update Echo measures tempo and loudness in the background, so the Smart mixes appear once a scan has finished. Lyric offsets saved in 1.3 stay in the database until you next tap −0.5s or +0.5s on a track whose `.lrc` file Echo can write.
+
+Room upgrades schema 4 to 5 in place. The migration adds queue storage and a nullable CUE start time. Echo reads the old playback queue as Main. The package remains `dev.echo`. The SHA-256 fingerprint of the root APK signing certificate is `2d816bb442023749cff210b31ca28fac9b548508dcfa588bccdbc51b3919fb2b`.
+
+Before updating, use **Settings → Drive mode & backup → Back up**. Keep the installed app and your original audio folders. GitHub Actions builds on ephemeral runners and its APK may use a different key. Android cannot install across incompatible signing keys. Keep the existing installation if you see a key conflict.
+
+## Echo 1.5 controls
+
+### Listening
+
+- Open the queue icon beside Library sorting or tap **Up next → Switch queue**. Name a queue and add songs. Returning to a queue restores its position, playback speed and shuffle mode. The database keeps positions at intervals during playback and on pause and queue switches. Named queues stay local. Save them as playlists to include the songs in a library backup.
+- **Insert after latest inserted** places successive selections in tap order after the current song. **Play next** always uses the first position after it. The numbered repeat options count the current play.
+- Swipe up on the bottom player bar for lyrics. Two lines with identical LRC timestamps display as a primary and secondary line. Long gaps use the last word or an estimated line duration to show instrumental dots. Tap **Audio info** or the format badge to inspect file metadata and output.
+- The timer accepts 1–180 minutes, a local clock time or a track count including the current track. Its fade can last 5, 15, 30 or 60 seconds. A clock time earlier than now means tomorrow.
+
+### Sound
+
+- Open **Audio FX → Equalizer**. Bars extend from 0 dB. The curve plots the selected gains. **Live spectrum** uses decoded PCM. Under **Settings → Player**, enable the mini-player glow and cover pulse individually. Reduce motion disables both.
+- Switch to **Parametric EQ** for frequency, gain and Q. Paste a text profile or open a file, then choose **Apply filters**. Peak and shelf filters use PK, LS and HS. A GraphicEQ table is approximated with peaking filters. Echo supports up to 160 filters and a preamp between −12 and +12 dB.
+- Enable **Per-device profiles** in **Audio output** and adjust each connected output. Bluetooth profiles use a device identifier when Android exposes one. Devices with the same reported name can share a profile if the address is unavailable. Headset automation is active while the playback service runs.
+- The peak limiter acts on the PCM stream after EQ, preamp and bass. Downstream hardware effects and crossfades can still affect levels. The float option uses compatible high-resolution sources when the PCM features are off. Android and the output determine the final format.
+
+### Collection and layout
+
+- Grant folder access for UTF-8 single-file CUE sheets beside the audio. Use a matching filename or one sheet in the directory. Echo reads AUDIO tracks and INDEX 01 at 75 frames per second. Edit track names in the sheet. The original recording remains accessible from existing playlists.
+- **Home & library** includes literal separator characters for artists and genres. Turn on featured artist splitting separately. Search handles common one-letter mistakes. Choose whether a song starts alone, with search results, with its album or with its artist.
+- **Library → Duplicates** compares titles and duration within 1.5 seconds. Review the paths. Echo does not delete matches. **Often played together** uses nearby plays within 30 minutes. **On this day** checks the same day of the month, plus or minus one day, in earlier months.
+- Drag handles to change Home and tab order. Choose a swipe action for each direction. **Cache & storage** shows database and cache sizes, clears rebuildable data and transfers settings or theme presets as JSON.
 
 ## Library setup
 
@@ -78,7 +105,7 @@ The waveform appears after Android decodes the audio locally. For files longer t
 - Open **Echo Wrapped** using the chart on Home. Choose Month, Year or All time and step through periods with the arrows. It shows hours, plays, top tracks and artists, the audio formats you listen to, your current and longest daily streak, and a calendar or heatmap of listening days. The share button makes a 1080×1920 story card. The total counts actual playback time, excluding pauses, buffering and skipped sections. Listening minutes start with version 1.1. Older play counts still contribute to rankings.
 - Echo has three home-screen widgets: the **pill player**, a 3×3 **album card** and the **turntable**, whose arm moves onto the record during playback. All of them have play, pause and skip buttons. Add the **Echo** tile in Quick Settings to play or pause from the shade. With nothing queued it opens Echo.
 - **Drive mode** (track options in Now Playing, or **Settings → Drive mode & backup**) is a black screen with large text. Swipe left or right to change tracks, drag up or down for volume, tap to play or pause and double-tap to favorite. The screen stays on until you leave.
-- Turn on **Shake phone to add 10 minutes** in the sleep timer to extend a running timer without unlocking. The last 20 seconds before the timer stops fade out.
+- Turn on **Shake phone to add 10 minutes** in the sleep timer to extend a running timer without unlocking. Choose the fade duration in the timer sheet.
 - **Skip Radar** on Home lists songs you skipped in their first ten seconds. Swipe right to keep a song or left to delete the file. Android, or Echo on older versions, asks before anything is deleted.
 - Open the queue below the transport controls. Drag the handle to reorder, swipe a row to remove, or tap a row to play. Long-press tracks or album tiles for Play next and Add to queue.
 - Playing an episode queues the remaining unplayed episodes in the same folder in filename order, wrapping to earlier unplayed episodes. Speed is stored by folder. Playback that reaches 95% marks a show episode complete.

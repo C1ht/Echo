@@ -26,14 +26,20 @@ val presets =
 fun Preferences.userPresets(): Map<String, List<Int>> =
     runCatching {
             val json = org.json.JSONObject(this[Keys.userEq] ?: return emptyMap())
-            json.keys().asSequence().associateWith { name ->
-                json.getString(name).split(",").map { it.trim().toInt().coerceIn(-12, 12) }
-            }.filterValues { it.size == 10 }
+            json
+                .keys()
+                .asSequence()
+                .associateWith { name ->
+                    json.getString(name).split(",").map { it.trim().toInt().coerceIn(-12, 12) }
+                }
+                .filterValues { it.size == 10 }
         }
         .getOrDefault(emptyMap())
 
 fun Preferences.withUserPreset(name: String, levels: List<Int>?): String {
-    val json = runCatching { org.json.JSONObject(this[Keys.userEq] ?: "{}") }.getOrDefault(org.json.JSONObject())
+    val json =
+        runCatching { org.json.JSONObject(this[Keys.userEq] ?: "{}") }
+            .getOrDefault(org.json.JSONObject())
     if (levels == null) json.remove(name) else json.put(name, levels.joinToString(","))
     return json.toString()
 }
@@ -95,8 +101,14 @@ data class FxConfig(
                 p.levels(),
                 gainDb(t, p),
                 // Before 1.4 these presets switched the effect on with a fixed strength.
-                (p[Keys.bassBoost] ?: if (p[Keys.preset] == "Bass Boost") 350 else 0).coerceIn(0, 1000),
-                (p[Keys.virtualizer] ?: if (p[Keys.preset] == "Electronic") 200 else 0).coerceIn(0, 1000),
+                (p[Keys.bassBoost] ?: if (p[Keys.preset] == "Bass Boost") 350 else 0).coerceIn(
+                    0,
+                    1000,
+                ),
+                (p[Keys.virtualizer] ?: if (p[Keys.preset] == "Electronic") 200 else 0).coerceIn(
+                    0,
+                    1000,
+                ),
                 (p[Keys.loudness] ?: 0).coerceIn(0, 1000),
                 p[Keys.leveler] == true,
                 ReverbSettings(
@@ -139,7 +151,17 @@ class Effects {
 
     fun apply(player: androidx.media3.exoplayer.ExoPlayer, p: Preferences, t: Track?): Float {
         val id = player.audioSessionId
-        val fx = FxConfig.from(p, t)
+        val source = FxConfig.from(p, t)
+        // The PCM rack applies these stages before the limiter. Never boost a second time.
+        val fx =
+            if (p[Keys.parametric] == true || p[Keys.limiter] == true)
+                source.copy(
+                    levels = List(10) { 0 },
+                    bass = 0,
+                    loudnessMb = 0,
+                    gainDb = (source.gainDb - (p[Keys.preamp] ?: 0f)).coerceAtMost(0f),
+                )
+            else source
         val key = id to fx
         if (last == key) return multiplier
         release()
@@ -158,7 +180,8 @@ class Effects {
                     if (strengthSupported) setStrength(fx.virtualizer.toShort())
                 }
             }
-        if (fx.loudnessMb > 0) attach { LoudnessEnhancer(id).apply { setTargetGain(fx.loudnessMb) } }
+        if (fx.loudnessMb > 0)
+            attach { LoudnessEnhancer(id).apply { setTargetGain(fx.loudnessMb) } }
         if (fx.reverb.mix > 0) reverb(player, fx.reverb)
         return multiplier
     }
@@ -196,7 +219,16 @@ class Effects {
                             // Volume leveler: a gentle compressor-limiter with make-up gain.
                             if (fx.leveler)
                                 setLimiterAllChannelsTo(
-                                    DynamicsProcessing.Limiter(true, true, 0, 2f, 120f, 4f, -20f, 9f)
+                                    DynamicsProcessing.Limiter(
+                                        true,
+                                        true,
+                                        0,
+                                        2f,
+                                        120f,
+                                        4f,
+                                        -20f,
+                                        9f,
+                                    )
                                 )
                         }
                         .build()
@@ -221,7 +253,8 @@ class Effects {
                 val range = bandLevelRange
                 repeat(numberOfBands.toInt()) { i ->
                     val freq = getCenterFreq(i.toShort()) / 1000f
-                    val level = (interpolate(frequencies, fx.levels, freq) + max(fx.gainDb, 0f)) * 100
+                    val level =
+                        (interpolate(frequencies, fx.levels, freq) + max(fx.gainDb, 0f)) * 100
                     setBandLevel(
                         i.toShort(),
                         level.toInt().coerceIn(range[0].toInt(), range[1].toInt()).toShort(),
@@ -246,7 +279,9 @@ class Effects {
     // Each setter on its own: an implementation that rejects one parameter keeps the rest.
     private fun tune(e: EnvironmentalReverb, r: ReverbSettings) {
         fun set(block: () -> Unit) = runCatching(block)
-        set { e.roomLevel = (-6000 + r.mix * 60).toShort() } // millibels: 0 % near silent, 100 % 0 dB
+        set {
+            e.roomLevel = (-6000 + r.mix * 60).toShort()
+        } // millibels: 0 % near silent, 100 % 0 dB
         set { e.roomHFLevel = (-200 - (100 - r.room) * 10).toShort() }
         set { e.decayTime = r.decay }
         set { e.decayHFRatio = 800.toShort() }
@@ -282,12 +317,20 @@ enum class SilenceLevel(val label: String, val detail: String) {
         when (this) {
             Gentle ->
                 androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(
-                    400_000, 0.4f, 2_000_000, 10, 400
+                    400_000,
+                    0.4f,
+                    2_000_000,
+                    10,
+                    400,
                 )
             Normal -> androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor()
             Aggressive ->
                 androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor(
-                    60_000, 0.08f, 600_000, 5, 2048
+                    60_000,
+                    0.08f,
+                    600_000,
+                    5,
+                    2048,
                 )
         }
 

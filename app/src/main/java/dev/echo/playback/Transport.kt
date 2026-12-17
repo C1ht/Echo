@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.guava.await
 
+@androidx.compose.runtime.Immutable
 data class Now(
     val ids: List<String> = emptyList(),
     val index: Int = 0,
@@ -22,6 +23,12 @@ data class Now(
     val error: String? = null,
     val loop: SectionLoop? = null,
     val nextIndex: Int = -1,
+    val route: String = "Speaker",
+    val queueName: String = "Main",
+    val queues: List<String> = listOf("Main"),
+    val stopAfter: Int = 0,
+    val repeatLeft: Int = 0,
+    val speed: Int = 20,
 ) {
     val id
         get() = ids.getOrNull(index)
@@ -31,6 +38,16 @@ fun Track.item(): MediaItem =
     MediaItem.Builder()
         .setMediaId(id)
         .setUri(uri)
+        .apply {
+            cueStart?.let {
+                setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(it)
+                        .setEndPositionMs(it + duration)
+                        .build()
+                )
+            }
+        }
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
@@ -66,6 +83,34 @@ fun episodeQueue(first: Track, tracks: List<Track>, done: Set<String>) =
 class Playback @Inject constructor(@ApplicationContext private val context: Context) :
     dev.echo.data.repository.PlaybackRepository {
     internal val mutable = MutableStateFlow(Now())
+    internal val signal = SignalBus()
+    override val peaks = signal.peaks.asStateFlow()
+    override val spectrum = signal.bins.asStateFlow()
+
+    override fun until(epoch: Long) {
+        service?.until(epoch)
+    }
+
+    override fun repeatTimes(times: Int) {
+        service?.repeatTimes(times)
+    }
+
+    override fun insert(items: List<Track>) {
+        service?.insert(items)
+    }
+
+    override fun setQueueSpeed(steps: Int) {
+        service?.setQueueSpeed(steps)
+    }
+
+    override fun switchQueue(name: String) {
+        service?.switchQueue(name)
+    }
+
+    override fun dropQueue(name: String) {
+        service?.dropQueue(name)
+    }
+
     override val connected = MutableStateFlow(false)
     override val state = mutable.asStateFlow()
     internal var service: PlaybackService? = null
@@ -112,6 +157,7 @@ class Playback @Inject constructor(@ApplicationContext private val context: Cont
     }
 
     override fun repeat() {
+        service?.clearRepeats()
         service?.player?.apply {
             repeatMode =
                 when (repeatMode) {

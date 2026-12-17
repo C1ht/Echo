@@ -34,6 +34,18 @@ data class Track(
     val plays: Int = 0,
     val lastPlayed: Long = 0,
     val available: Boolean = true,
+    val cueStart: Long? = null,
+)
+
+@Entity
+data class SavedQueue(
+    @PrimaryKey val name: String,
+    val ids: String,
+    val cursor: Int,
+    val position: Long,
+    val speed: Int,
+    val shuffle: Boolean,
+    val active: Boolean,
 )
 
 @Entity data class Album(@PrimaryKey val id: String, val title: String, val artist: String)
@@ -152,7 +164,8 @@ abstract class LibraryDao {
 
     @Query("DELETE FROM Skip WHERE trackId=:id") abstract suspend fun clearSkips(id: String)
 
-    @Query("SELECT * FROM TrackFeatures") abstract fun features(): kotlinx.coroutines.flow.Flow<List<TrackFeatures>>
+    @Query("SELECT * FROM TrackFeatures")
+    abstract fun features(): kotlinx.coroutines.flow.Flow<List<TrackFeatures>>
 
     @Query("SELECT * FROM TrackFeatures") abstract suspend fun allFeatures(): List<TrackFeatures>
 
@@ -218,6 +231,28 @@ abstract class LibraryDao {
 
     @Query("SELECT * FROM PodcastProgress WHERE id=:id")
     abstract suspend fun resume(id: String): PodcastProgress?
+
+    @Query("SELECT * FROM SavedQueue ORDER BY name COLLATE NOCASE")
+    abstract suspend fun queues(): List<SavedQueue>
+
+    @Query("UPDATE SavedQueue SET active=0 WHERE active=1 AND name!=:name")
+    protected abstract suspend fun deactivate(name: String)
+
+    @Query("DELETE FROM SavedQueue WHERE name=:name AND active=0")
+    abstract suspend fun dropQueue(name: String)
+
+    @Upsert protected abstract suspend fun writeQueue(value: SavedQueue)
+
+    @Transaction
+    open suspend fun checkpoint(value: SavedQueue) {
+        deactivate(value.name)
+        writeQueue(value)
+    }
+
+    @Query("SELECT COALESCE(SUM(length(peaks)),0) FROM WaveformCache")
+    abstract suspend fun peakSize(): Long
+
+    @Query("DELETE FROM WaveformCache") abstract suspend fun clearPeaks()
 
     @Query("SELECT * FROM Transport") abstract suspend fun transport(): Transport?
 
@@ -388,17 +423,19 @@ data class LyricOffset(val id: String, val offset: Long)
             FolderRule::class,
             Lyrics::class,
             Transport::class,
+            SavedQueue::class,
             WaveformCache::class,
             HotCue::class,
             Skip::class,
             TrackFeatures::class,
         ],
-    version = 4,
+    version = 5,
     autoMigrations =
         [
             AutoMigration(from = 1, to = 2),
             AutoMigration(from = 2, to = 3),
             AutoMigration(from = 3, to = 4),
+            AutoMigration(from = 4, to = 5),
         ],
 )
 abstract class EchoDb : RoomDatabase() {

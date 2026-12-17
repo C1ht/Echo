@@ -41,7 +41,7 @@ fun CleanerScreen(close: () -> Unit) {
             value =
                 withContext(Dispatchers.Default) {
                     catalog.tracks
-                        .filter { it.available && writable(it.path) }
+                        .filter { it.available && it.cueStart == null && writable(it.path) }
                         .mapNotNull { t ->
                             EditTags.cleanup(t).takeIf { it.isNotEmpty() }?.let { Proposal(t, it) }
                         }
@@ -203,11 +203,7 @@ fun CleanerScreen(close: () -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(
-                                checked || saved,
-                                { toggle() },
-                                enabled = !busy && !saved,
-                            )
+                            Checkbox(checked || saved, { toggle() }, enabled = !busy && !saved)
                             Column(Modifier.weight(1f)) {
                                 Change("Title", p.track.title, p.changes["TITLE"])
                                 Change("Artist", p.track.artist, p.changes["ARTIST"])

@@ -36,24 +36,17 @@ fun SmartMixes() {
     val history by vm.history.collectAsStateWithLifecycle(emptyList())
     val date = LocalDate.now().toEpochDay()
     var mixes by remember { mutableStateOf(emptyList<SmartMix>()) }
-    var progress by remember { mutableStateOf<Int?>(null) }
+
     LaunchedEffect(db.tracks, rows, history, date) {
         withContext(Dispatchers.Default) {
             val features = rows.current(db.tracks)
-            progress = analysisProgress(db.tracks, features)
+
             mixes = smartMixes(db.tracks, features, history, System.currentTimeMillis(), date)
         }
     }
-    if (mixes.isEmpty() && progress == null) return
+    if (mixes.isEmpty()) return
     Column(Modifier.padding(top = 24.dp)) {
         Title("Smart mixes", Modifier.padding(start = 18.dp, bottom = 4.dp))
-        progress?.let {
-            Label("Analyzing your library… $it%", Modifier.padding(start = 18.dp, bottom = 6.dp))
-            LinearProgressIndicator(
-                { it / 100f },
-                Modifier.padding(horizontal = 18.dp).fillMaxWidth().padding(bottom = 6.dp),
-            )
-        }
         Spacer(Modifier.height(7.dp))
         // A mix that appears ahead of the first visible card would otherwise leave the row
         // scrolled past it, since LazyRow keeps the first visible key in place.
@@ -73,7 +66,8 @@ fun SmartMixes() {
                         .clip(RoundedCornerShape(24.dp))
                         .background(Brush.linearGradient(colors))
                         .cardPress {
-                            nav.detail = Shelf(mix.title, mix.tracks, "Mix", subtitle = mix.subtitle)
+                            nav.detail =
+                                Shelf(mix.title, mix.tracks, "Mix", subtitle = mix.subtitle)
                         }
                         .padding(15.dp)
                 ) {

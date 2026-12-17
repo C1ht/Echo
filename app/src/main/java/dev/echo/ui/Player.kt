@@ -17,15 +17,12 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -35,8 +32,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -129,6 +124,7 @@ fun Mini(t: Track, motion: PlayerMotion) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (docked) 0.dp else if (compact) 32.dp else 22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
+            .reactive(false)
             .clickable { nav.player = true }
             .skipGesture(audio)
             .pointerInput(Unit) {
@@ -170,6 +166,7 @@ fun Mini(t: Track, motion: PlayerMotion) {
                 Btn(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (playing) "Pause" else "Play",
+                    color = Accent,
                     size = 31,
                 ) {
                     audio.toggle()
@@ -193,8 +190,8 @@ private fun MiniProgress(now: State<Now>, modifier: Modifier) {
     LinearProgressIndicator(
         progress = { progress },
         modifier = modifier.fillMaxWidth().padding(horizontal = 15.dp).height(3.dp),
-        color = Ink,
-        trackColor = Ink.copy(0.18f),
+        color = Accent,
+        trackColor = Accent.copy(0.18f),
     )
 }
 
@@ -275,13 +272,12 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                             Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Label(
-                                if (t.podcast) "PODCAST" else "NOW PLAYING",
-                                color = Ink,
-                                size = 11,
-                            )
                             Text(
-                                t.album,
+                                t.album.takeIf {
+                                    it.isNotBlank() &&
+                                        !it.equals(t.title, true) &&
+                                        it != "<unknown>"
+                                } ?: t.artist,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -292,21 +288,30 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     }
                 }
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
+                    Modifier.weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(scroll)
+                        .padding(horizontal = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         PlayerCover(
                             t,
                             Modifier.padding(vertical = 12.dp)
-                                .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
+                                .size(
+                                    minOf(width - 48, (height * ratio).toInt())
+                                        .coerceIn(160, 520)
+                                        .dp
+                                )
                                 .then(motion.art)
+                                .reactive(true)
                                 .shadow(
                                     15.dp,
                                     when {
                                         style == "Turntable" -> CircleShape
                                         Pref.current[Keys.coverShape] == "Vinyl" -> CircleShape
-                                        Pref.current[Keys.coverShape] == "Square" -> RoundedCornerShape(4.dp)
+                                        Pref.current[Keys.coverShape] == "Square" ->
+                                            RoundedCornerShape(4.dp)
                                         else -> RoundedCornerShape(radius.dp)
                                     },
                                     // The tonearm reaches past the record, which clips itself.
@@ -322,7 +327,8 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                             t.quality(),
                             Modifier.padding(vertical = 6.dp)
                                 .clip(CircleShape)
-                                .background(Ink.copy(0.09f))
+                                .background(Accent.copy(0.13f))
+                                .clickable { nav.sheet = "Audio signal specs" }
                                 .padding(horizontal = 13.dp, vertical = 5.dp),
                             Ink,
                             12,
@@ -355,16 +361,10 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     }
                     SeekBar(t)
                     Controls(t, motion)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Btn(Icons.Rounded.Tune, "Audio FX") { nav.sheet = "Audio" }
-                        Btn(Icons.Rounded.Lyrics, "Lyrics") { nav.lyrics = true }
-                        Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
-                        Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
-                    }
                     if (Pref.current[Keys.showNext] != false) NextCard()
-                    LyricsCard(t)
-                    Spacer(Modifier.height(36.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
+                PlayerDock()
             }
         }
     }
@@ -414,7 +414,8 @@ fun SeekBar(t: Track) {
                 drag?.let {
                     // A tap close to a chapter tick lands exactly on the chapter start.
                     val target =
-                        if (dragged) it.toLong() else snapToChapter(it.toLong(), chapters, now.duration)
+                        if (dragged) it.toLong()
+                        else snapToChapter(it.toLong(), chapters, now.duration)
                     if (held == null) {
                         if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS)
                             crumb = now.position
@@ -432,7 +433,14 @@ fun SeekBar(t: Track) {
             moved = { dragged = it },
         )
         val at = menu
-        DropdownMenu(at != null, { menu = null; held = null; drag = null }) {
+        DropdownMenu(
+            at != null,
+            {
+                menu = null
+                held = null
+                drag = null
+            },
+        ) {
             if (at != null) {
                 DropdownMenuItem(
                     { Text("Add hot cue at " + clock(at)) },
@@ -441,7 +449,10 @@ fun SeekBar(t: Track) {
                         menu = null
                     },
                     leadingIcon = {
-                        Box(Modifier.size(12.dp).background(cueColors[cues.size % cueColors.size], CircleShape))
+                        Box(
+                            Modifier.size(12.dp)
+                                .background(cueColors[cues.size % cueColors.size], CircleShape)
+                        )
                     },
                 )
                 DropdownMenuItem(
@@ -493,13 +504,14 @@ fun SeekBar(t: Track) {
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-        else now.loop?.let { loop ->
-            Label(
-                "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
-                Modifier.clickable { nav.sheet = "Speed" },
-                Accent,
-            )
-        }
+        else
+            now.loop?.let { loop ->
+                Label(
+                    "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
+                    Modifier.clickable { nav.sheet = "Speed" },
+                    Accent,
+                )
+            }
         if (drag != null && now.loop == null)
             Label(
                 (if (position >= now.position) "+" else "−") +
@@ -574,14 +586,21 @@ private fun CueChips(cues: List<HotCue>) {
  */
 fun snapToChapter(target: Long, chapters: List<Chapter>, duration: Long): Long {
     val reach = minOf(duration * 15 / 1000, 20_000L)
-    return chapters.minByOrNull { kotlin.math.abs(it.start - target) }
+    return chapters
+        .minByOrNull { kotlin.math.abs(it.start - target) }
         ?.start
         ?.takeIf { kotlin.math.abs(it - target) <= reach } ?: target
 }
 
 /** Hot cue colors, used in order as cues are added. */
 val cueColors =
-    listOf(Color(0xffff5a5f), Color(0xffffb020), Color(0xff3ddc84), Color(0xff4fc3f7), Color(0xffd57bff))
+    listOf(
+        Color(0xffff5a5f),
+        Color(0xffffb020),
+        Color(0xff3ddc84),
+        Color(0xff4fc3f7),
+        Color(0xffd57bff),
+    )
 
 @Composable
 fun Controls(t: Track, motion: PlayerMotion) {
@@ -592,6 +611,7 @@ fun Controls(t: Track, motion: PlayerMotion) {
     val playing by now.select { it.playing }
     val shuffle by now.select { it.shuffle }
     val repeat by now.select { it.repeat }
+    val speed by now.select { it.speed }
     val sleeping by now.select { it.sleep != 0L }
     val back = prefs[Keys.back] ?: 15
     val forward = prefs[Keys.forward] ?: 30
@@ -602,7 +622,7 @@ fun Controls(t: Track, motion: PlayerMotion) {
     ) {
         if (t.podcast) {
             Text(
-                "${(prefs[Keys.speed(t.folder)] ?: 20)/20f}×",
+                "${speed/20f}×",
                 Modifier.clip(CircleShape)
                     .background(Raised)
                     .clickable { nav.sheet = "Speed" }
@@ -612,9 +632,7 @@ fun Controls(t: Track, motion: PlayerMotion) {
             )
             Jump(back, false) { audio.seek(audio.state.value.position - back * 1000L) }
         } else {
-            Btn(Icons.Rounded.Shuffle, "Shuffle", if (shuffle) Accent else Dim) {
-                audio.shuffle()
-            }
+            Btn(Icons.Rounded.Shuffle, "Shuffle", if (shuffle) Accent else Dim) { audio.shuffle() }
             Transport(Icons.Rounded.SkipPrevious, "Previous") { audio.previous() }
         }
         Box(motion.playback) {
@@ -637,7 +655,7 @@ fun Controls(t: Track, motion: PlayerMotion) {
                 "Repeat",
                 if (repeat > 0) Accent else Dim,
             ) {
-                audio.repeat()
+                nav.sheet = "Repeat"
             }
         }
     }
@@ -672,43 +690,11 @@ fun List<Line>.active(time: Long): Int {
 }
 
 @Composable
-fun LyricsCard(t: Track) {
-    val lines = lines(t)
-    val nav = Nav.current
-    val now = VM.current.audio.state.collectAsStateWithLifecycle()
-    val offset by rememberUpdatedState(DB.current.lyrics[t.id]?.offset ?: 0)
-    // Recompose when the sung line changes, not on every position update.
-    val index by remember(lines) { derivedStateOf { lines.active(now.value.position - offset) } }
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(CardShape)
-            .background(lerp(Tint.current, Accent, 0.18f))
-            .clickable { nav.lyrics = true }
-            .padding(20.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Title("Lyrics", Modifier.weight(1f), 19)
-            Icon(Icons.Rounded.OpenInFull, "Expand", Modifier.size(19.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        if (lines.isEmpty()) Text("No lyrics found. Add embedded lyrics or a matching .lrc file.")
-        lines.drop(index.coerceAtLeast(0)).take(3).forEachIndexed { i, line ->
-            Text(
-                line.text,
-                color = if (i == 0) Ink else Ink.copy(0.56f),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 30.sp,
-            )
-        }
-    }
-}
-
-@Composable
 fun LyricsScreen(t: Track) {
     val nav = Nav.current
     val vm = VM.current
-    val lines = lines(t)
+    val raw = lines(t)
+    val lines = remember(raw) { focusLines(raw) }
     val offset = DB.current.lyrics[t.id]?.offset ?: 0
     val now = vm.audio.state.collectAsStateWithLifecycle()
     val playing by now.select { it.playing }
@@ -716,7 +702,7 @@ fun LyricsScreen(t: Track) {
     // Recompose the screen when the sung line changes, not on every position update.
     val active by remember(lines) { derivedStateOf { lines.active(now.value.position - shift) } }
     val list = rememberLazyListState()
-    val margin = LocalConfiguration.current.screenHeightDp / 4
+
     val prefs = Pref.current
     val font = prefs[Keys.lyricFont] ?: 30
     val center = prefs[Keys.lyricAlign] == "Center"
@@ -764,7 +750,7 @@ fun LyricsScreen(t: Track) {
                         if (lines.isNotEmpty())
                             Btn(Icons.Rounded.Share, "Share lyric card") {
                                 chosen.clear()
-                                if (active >= 0) chosen.add(active)
+                                if (active >= 0 && !lines[active].gap) chosen.add(active)
                                 selecting = true
                             }
                     }
@@ -795,87 +781,116 @@ fun LyricsScreen(t: Track) {
                         Text("Add lyrics")
                     }
                 }
-                LazyColumn(
-                    Modifier.weight(1f).fadingEdges(top = 56.dp, bottom = 120.dp),
-                    state = list,
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
-                ) {
-                    itemsIndexed(lines) { i, line ->
-                        val focus = if (selecting) i in chosen else i == active
-                        val emphasis by
-                            animateFloatAsState(
-                                if (focus) 1f else 0f,
-                                spring(.78f, 230f),
-                                label = "Active lyric",
-                            )
-                        val color by
-                            animateColorAsState(
-                                if (selecting && focus) Accent
-                                else if (focus || (!selecting && line.time == null)) Ink
-                                else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
-                                label = "Line",
-                            )
-                        // Karaoke: each word fills with the accent as it is sung. The text is
-                        // built inside LyricText, so only that recomposes every frame.
-                        val karaoke = !selecting && i == active && line.words.isNotEmpty()
-                        val end = lines.getOrNull(i + 1)?.time
-                        val ink = Ink
-                        val accent = Accent
-                        LyricText(
-                            {
-                                if (karaoke) {
-                                    val fill = Lrc.fill(line.words, smooth.value - offset, end)
-                                    buildAnnotatedString {
-                                        line.words.forEachIndexed { k, word ->
-                                            withStyle(SpanStyle(color = lerp(ink, accent, fill[k]))) {
-                                                append(word.text)
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val margin = (maxHeight / 2 - (font + 25).dp / 2).coerceAtLeast(0.dp)
+                    LazyColumn(
+                        Modifier.fillMaxSize().fadingEdges(top = 38.dp, bottom = 44.dp),
+                        state = list,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin),
+                    ) {
+                        itemsIndexed(lines, key = { i, l -> i }) { i, line ->
+                            if (line.gap) {
+                                if (i == active && !selecting)
+                                    GapDots(lines.getOrNull(i + 1)?.time ?: 0, now, offset)
+                                else Spacer(Modifier.height(2.dp))
+                                return@itemsIndexed
+                            }
+                            val focus = if (selecting) i in chosen else i == active
+                            val emphasis by
+                                animateFloatAsState(
+                                    if (focus) 1f else 0f,
+                                    spring(.78f, 230f),
+                                    label = "Active lyric",
+                                )
+                            val color by
+                                animateColorAsState(
+                                    if (selecting && focus) Accent
+                                    else if (focus && line.words.isEmpty()) Accent
+                                    else if (focus || (!selecting && line.time == null)) Ink
+                                    else
+                                        Ink.copy(
+                                            if (prefs[Keys.dimLyrics] == false) .86f else .44f
+                                        ),
+                                    label = "Line",
+                                )
+                            // Karaoke: each word fills with the accent as it is sung. The text is
+                            // built inside LyricText, so only that recomposes every frame.
+                            val karaoke = !selecting && i == active && line.words.isNotEmpty()
+                            val end = lines.getOrNull(i + 1)?.time
+                            val ink = Ink
+                            val accent = Accent
+                            LyricText(
+                                {
+                                    if (karaoke) {
+                                        val fill = Lrc.fill(line.words, smooth.value - offset, end)
+                                        buildAnnotatedString {
+                                            line.words.forEachIndexed { k, word ->
+                                                val fraction = fill[k].coerceIn(0f, 1f)
+                                                val smoothFill =
+                                                    fraction * fraction * (3 - 2 * fraction)
+                                                withStyle(
+                                                    SpanStyle(
+                                                        color = lerp(ink, accent, smoothFill),
+                                                        shadow =
+                                                            Shadow(
+                                                                accent.copy(
+                                                                    .7f *
+                                                                        kotlin.math
+                                                                            .sin(
+                                                                                Math.PI.toFloat() *
+                                                                                    fraction
+                                                                            )
+                                                                            .coerceIn(0f, 1f)
+                                                                ),
+                                                                blurRadius = 16f,
+                                                            ),
+                                                    )
+                                                ) {
+                                                    append(word.text)
+                                                }
                                             }
                                         }
+                                    } else AnnotatedString(line.text)
+                                },
+                                Modifier.fillMaxWidth()
+                                    .graphicsLayer {
+                                        transformOrigin =
+                                            TransformOrigin(if (center) .5f else 0f, .5f)
+                                        scaleX =
+                                            if (prefs.motionEnabled()) .89f + .10f * emphasis
+                                            else 1f
+                                        scaleY = scaleX
+                                        translationY =
+                                            if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx()
+                                            else 0f
                                     }
-                                } else AnnotatedString(line.text)
-                            },
-                            Modifier.fillMaxWidth()
-                                .graphicsLayer {
-                                    transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
-                                    scaleX =
-                                        if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
-                                    scaleY = scaleX
-                                    translationY =
-                                        if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx()
-                                        else 0f
-                                }
-                                .clip(CardShape)
-                                .background(
-                                    if (selecting && focus) Accent.copy(.12f) else Color.Transparent
-                                )
-                                .clickable(enabled = selecting || line.time != null) {
-                                    if (selecting) {
-                                        if (!chosen.remove(i)) {
-                                            if (chosen.size < 5) chosen.add(i)
-                                            else vm.messages.tryEmit("Choose up to five lines")
-                                        }
-                                    } else
-                                        line.time?.let {
-                                            following = true
-                                            vm.audio.seek((it + offset).coerceAtLeast(0))
-                                        }
-                                }
-                                .padding(vertical = 11.dp),
-                            font,
-                            center,
-                            color,
-                        )
+                                    .clip(CardShape)
+                                    .background(
+                                        if (selecting && focus) Accent.copy(.12f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable(enabled = selecting || line.time != null) {
+                                        if (selecting) {
+                                            if (!chosen.remove(i)) {
+                                                if (chosen.size < 5) chosen.add(i)
+                                                else vm.messages.tryEmit("Choose up to five lines")
+                                            }
+                                        } else
+                                            line.time?.let {
+                                                following = true
+                                                vm.audio.seek((it + offset).coerceAtLeast(0))
+                                            }
+                                    }
+                                    .padding(vertical = 11.dp),
+                                font,
+                                center,
+                                color,
+                                line.translation,
+                            )
+                        }
                     }
                 }
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Names(t.title, t.artist, Modifier.weight(1f))
-                    Btn(
-                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        "Play or pause",
-                    ) {
-                        vm.audio.toggle()
-                    }
-                }
+                LyricTransport(t, now)
             }
         }
         editing?.let { LyricsEditor(it) { editing = null } }
@@ -891,9 +906,23 @@ private fun LyricText(
     font: Int,
     center: Boolean,
     color: Color,
+    translation: String?,
 ) {
+    val muted = Ink.copy(.67f)
     Text(
-        text(),
+        buildAnnotatedString {
+            append(text())
+            if (!translation.isNullOrBlank())
+                withStyle(
+                    SpanStyle(
+                        color = muted,
+                        fontSize = (font * .66f).sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                ) {
+                    append("\n" + translation)
+                }
+        },
         modifier,
         fontSize = font.sp,
         textAlign = if (center) TextAlign.Center else TextAlign.Start,

@@ -40,21 +40,35 @@ private val pages =
             "Layout, cover, gestures and mini-player",
             Icons.Rounded.Album,
             Color(0xff8adbc9),
-            "vinyl square rounded background gradient blur liquid glass waveform expressive classic swipe tap long press hold haptic scrolling text marquee quality badges up next",
+            "vinyl square rounded background gradient blur liquid glass waveform expressive classic swipe tap long press hold haptic scrolling text marquee quality badges up next party breathing cover pulse",
         ),
         Page(
             "Home & library",
             "Start tab, sections and list density",
             Icons.Rounded.Dashboard,
             Color(0xffffb576),
-            "discovery daily mix home screen recents listening recently added rotation rediscover compact",
+            "discovery daily mix home screen recents listening recently added rotation rediscover compact memories separators genre artist feat swipe actions search track play mode duplicates reorder bottom tabs",
+        ),
+        Page(
+            "Audio output",
+            "Device profiles, stereo and headset rules",
+            Icons.Rounded.Headphones,
+            Color(0xff9ad4fe),
+            "hi-res float per-device bluetooth wired connect autoplay pause zero volume ignore brief podcast ducks balance limiter mono crossfeed",
+        ),
+        Page(
+            "Cache & storage",
+            "Artwork, peaks, database and presets",
+            Icons.Rounded.Storage,
+            Color(0xffb5c9ff),
+            "clear cache export import json theme settings",
         ),
         Page(
             "Playback",
             "Equalizer, fade and normalization",
             Icons.Rounded.GraphicEq,
             Color(0xff94c6ff),
-            "replaygain gapless silence crossfade volume bass preamp audio effects",
+            "replaygain gapless silence crossfade volume bass preamp audio effects AutoEQ APO parametric spectrum EQ",
         ),
         Page(
             "Lyrics",
@@ -90,6 +104,9 @@ val homeSections =
     listOf(
         "Continue Listening",
         "Daily mix",
+        "Smart mixes",
+        "Skip Radar",
+        "On this day",
         "Recents",
         "Recently Added",
         "Heavy Rotation",
@@ -101,7 +118,8 @@ fun SettingsIndex(query: String, update: (String) -> Unit, open: (String) -> Uni
     val matches =
         pages.filter { page ->
             query.trim().split(" ").all {
-                "${page.title} ${page.sub} ${page.keywords}".contains(it, true)
+                "${page.title} ${page.sub} ${page.keywords} ${targets[page.title].orEmpty().joinToString()}"
+                    .contains(it, true)
             }
         }
     OutlinedTextField(
@@ -116,6 +134,16 @@ fun SettingsIndex(query: String, update: (String) -> Unit, open: (String) -> Uni
         shape = CircleShape,
         placeholder = { Text("Search settings") },
     )
+    if (query.isNotBlank())
+        targets.forEach { (page, options) ->
+            options
+                .filter { it.contains(query.trim(), true) }
+                .forEach { label ->
+                    TextButton({ open(page + "|" + label) }, Modifier.fillMaxWidth()) {
+                        Text("$label  ·  $page")
+                    }
+                }
+        }
     if (matches.isEmpty()) Empty("No matching settings")
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(29.dp)),
@@ -150,7 +178,7 @@ fun SettingsIndex(query: String, update: (String) -> Unit, open: (String) -> Uni
             }
         }
     }
-    Label("Echo 1.4   ·   On this device", Modifier.padding(vertical = 20.dp))
+    Label("Echo 1.5   ·   On this device", Modifier.padding(vertical = 20.dp))
 }
 
 @Composable
@@ -163,26 +191,10 @@ fun HomeSettings() {
     }
     Section("Home sections")
     Text("Sections appear when your library has matching audio.", color = Dim, fontSize = 14.sp)
-    homeSections.forEach { name ->
-        val checked = p.homeVisible(name)
-        val hidden = p[Keys.hiddenHome].orEmpty()
-        Row(
-            Modifier.fillMaxWidth()
-                .clickable {
-                    vm.set(Keys.hiddenHome, if (checked) hidden + name else hidden - name)
-                }
-                .padding(vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(name, Modifier.weight(1f))
-            Switch(
-                checked,
-                onCheckedChange = {
-                    vm.set(Keys.hiddenHome, if (it) hidden - name else hidden + name)
-                },
-            )
-        }
-    }
+    SortableSettings(homeSections, Keys.homeOrder, true)
+    Section("Bottom tabs")
+    SortableSettings(defaultTabs, Keys.navOrder, false)
+    LibraryOptions()
     Section("Track lists")
     Toggle("Compact rows", Keys.dense)
 }
@@ -200,6 +212,8 @@ fun PlayerPreferences() {
             }
         }
     }
+    Toggle("Mini-player party mode", Keys.party)
+    Toggle("Pulse cover to audio", Keys.breathe)
     Section("Cover shape")
     Choices(listOf("Rounded", "Square", "Vinyl"), cover) { vm.set(Keys.coverShape, it) }
     Section("Background")

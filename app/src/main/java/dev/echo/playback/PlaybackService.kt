@@ -20,8 +20,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 
-const val SLEEP_FADE_MS = 20_000L
-
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService(), Player.Listener {
@@ -44,6 +42,241 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var prefs: Preferences = emptyPreferences()
     private var rack = Effects()
     private val crossfade = Crossfade { buildPlayer(false) }
+    private val snapshots = mutableMapOf<String, List<String>>()
+    private var queueName = "Main"
+    private val saved = linkedMapOf<String, SavedQueue>()
+    private var names = listOf("Main")
+    private var speedOverride: Int? = null
+    private var previousSpeedKey: Preferences.Key<Int>? = null
+
+    private fun speedKey() =
+        current?.takeIf { it.podcast }?.let { Keys.speed(it.folder) } ?: Keys.musicSpeed
+
+    fun setQueueSpeed(steps: Int) {
+        speedOverride = steps.coerceIn(10, 60)
+        configure()
+        store()
+    }
+
+    private var loading = false
+    private var insertAt = -1
+    private var repeatLeft = 0
+    private var stopAfter = 0
+    private var floatOutput = false
+    private var route = Route()
+    private val manager by lazy { getSystemService(android.media.AudioManager::class.java) }
+    private var lastVolume = -1
+    private var volumeAt = 0L
+    private var initialized = false
+    private val devices =
+        object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+                val output = added.mapNotNull { it.route() }.lastOrNull { it.headset }
+                if (output != null) {
+                    if (!player.isPlaying) selectOutput(output)
+                    if (
+                        initialized &&
+                            prefs[Keys.connectPlay] == true &&
+                            player.mediaItemCount > 0 &&
+                            !player.playWhenReady
+                    )
+                        player.play()
+                }
+                initialized = true
+            }
+
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+                if (removed.any { it.route()?.id == route.id && route.headset }) {
+                    player.pause()
+                    selectOutput(Route())
+                }
+            }
+        }
+
+    private fun selectOutput(next: Route) {
+        if (route == next) return
+        route = next
+        if (prefs[Keys.perDevice] == true)
+            scope.launch { repository.edit { it.changeOutput(next.id) } }
+    }
+
+    private val routing =
+        android.media.AudioRouting.OnRoutingChangedListener { source ->
+            if (bridge.service === this) source.routedDevice?.route()?.let(::selectOutput)
+        }
+    private var speechFocus = false
+    private var duckJob: Job? = null
+    private var deferredPlay = false
+    private var heldFocus = false
+    private val request by lazy {
+        android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener { change ->
+                if (!speechFocus || !heldFocus) return@setOnAudioFocusChangeListener
+                duckJob?.cancel()
+                when (change) {
+                    android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                        if (deferredPlay) {
+                            deferredPlay = false
+                            player.play()
+                        }
+                    }
+                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                        duckJob =
+                            scope.launch {
+                                delay(1800)
+                                deferredPlay = player.playWhenReady
+                                player.pause()
+                            }
+                    android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        deferredPlay = player.playWhenReady
+                        player.pause()
+                    }
+                    else -> {
+                        deferredPlay = false
+                        player.pause()
+                        releaseSpeech()
+                    }
+                }
+            }
+            .build()
+    }
+
+    private fun releaseSpeech() {
+        duckJob?.cancel()
+        deferredPlay = false
+        if (heldFocus) {
+            heldFocus = false
+            manager?.abandonAudioFocusRequest(request)
+        }
+    }
+
+    private fun focusForSpeech(want: Boolean) {
+        if (want != speechFocus) {
+            releaseSpeech()
+            speechFocus = want
+            player.setAudioAttributes(attributes, !want)
+        }
+        if (want && player.playWhenReady && !heldFocus) {
+            heldFocus =
+                manager?.requestAudioFocus(request) ==
+                    android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (!heldFocus) player.pause()
+        }
+    }
+
+    fun insert(items: List<Track>) {
+        val start = if (player.mediaItemCount > 0) player.currentMediaItemIndex + 1 else 0
+        val at = insertAt.coerceIn(start, player.mediaItemCount)
+        player.addMediaItems(at, items.map { it.item() })
+        insertAt = at + items.size
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+    }
+
+    fun clearRepeats() {
+        repeatLeft = 0
+    }
+
+    fun repeatTimes(times: Int) {
+        repeatLeft = if (times > 1) times else 0
+        player.repeatMode =
+            when (times) {
+                0 -> Player.REPEAT_MODE_OFF
+                1 -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_ONE
+            }
+        wakeTicker.trySend(Unit)
+    }
+
+    fun until(epoch: Long) {
+        sleep(0)
+        deadline =
+            SystemClock.elapsedRealtime() + (epoch - System.currentTimeMillis()).coerceAtLeast(1)
+        wakeTicker.trySend(Unit)
+    }
+
+    private suspend fun restoreQueue(row: SavedQueue, resume: Boolean) {
+        val catalogAtStart = catalog
+        val snapshot = snapshots[row.name]
+        val (items, index, pos) =
+            withContext(Dispatchers.Default) {
+                val ids =
+                    snapshot
+                        ?: JSONArray(row.ids).let { array ->
+                            List(array.length()) { array.getString(it) }
+                        }
+                val list = ids.mapNotNull(catalogAtStart.index::get)
+                val i =
+                    ids.take(row.cursor.coerceAtLeast(0))
+                        .count(catalogAtStart.index::containsKey)
+                        .coerceAtMost(list.lastIndex)
+                        .coerceAtLeast(0)
+                Triple(
+                    list,
+                    i,
+                    if (list.getOrNull(i)?.id == ids.getOrNull(row.cursor)) row.position else 0L,
+                )
+            }
+        if (queueName != row.name) return
+        loading = true
+        try {
+            speedOverride = row.speed.takeIf { it in 10..60 }
+            player.shuffleModeEnabled = row.shuffle
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            repeatLeft = 0
+            if (items.isEmpty()) player.clearMediaItems()
+            else {
+                player.setMediaItems(items.map(Track::item), index, pos)
+                configure()
+                player.prepare()
+                if (resume) player.play()
+            }
+        } finally {
+            loading = false
+        }
+        store()
+    }
+
+    private var switching = false
+
+    fun switchQueue(name: String) {
+        val target = name.trim().take(48)
+        if (switching || target.isBlank() || target == queueName) return
+        switching = true
+        val resume = player.isPlaying
+        player.pause()
+        store()
+        val previous = queueName
+        queueName = target
+        scope.launch {
+            try {
+                restoreQueue(
+                    saved[target] ?: SavedQueue(target, "[]", 0, 0, 20, false, true),
+                    resume,
+                )
+            } catch (e: Exception) {
+                queueName = previous
+                message = "Cannot open queue"
+            } finally {
+                switching = false
+            }
+        }
+    }
+
+    fun dropQueue(name: String) {
+        if (name == queueName || name == "Main") return
+        saved.remove(name)
+        snapshots.remove(name)
+        names = names - name
+        writes.trySend { db.dropQueue(name) }
+    }
+
     private var deadline = 0L
     private var section: SectionLoop? = null
     private var fadeStart: Long? = null
@@ -56,8 +289,12 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 // Count shakes only while audio plays, so a jolt in a pocket never resumes it.
                 if (
-                    shake.sample(e.values[0], e.values[1], e.values[2], SystemClock.elapsedRealtime()) &&
-                        player.isPlaying
+                    shake.sample(
+                        e.values[0],
+                        e.values[1],
+                        e.values[2],
+                        SystemClock.elapsedRealtime(),
+                    ) && player.isPlaying
                 )
                     extendSleep()
             }
@@ -73,7 +310,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         val manager = sensors ?: return
         if (want)
             manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
-                manager.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
+                manager.registerListener(
+                    shakeListener,
+                    it,
+                    android.hardware.SensorManager.SENSOR_DELAY_UI,
+                )
             }
         else manager.unregisterListener(shakeListener)
     }
@@ -85,15 +326,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             when {
                 deadline > 0 -> maxOf(deadline, now) + 10 * 60_000L
                 deadline < 0 ->
-                    now + ((player.duration - player.currentPosition).coerceAtLeast(0) /
-                        player.playbackParameters.speed).toLong() + 10 * 60_000L
+                    now +
+                        ((player.duration - player.currentPosition).coerceAtLeast(0) /
+                                player.playbackParameters.speed)
+                            .toLong() +
+                        10 * 60_000L
                 else -> return
             }
+        stopAfter = 0
         player.pauseAtEndOfMediaItems = false
         runCatching {
             @Suppress("DEPRECATION")
             val vibrator = getSystemService(android.os.Vibrator::class.java)
-            vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60), -1))
+            vibrator?.vibrate(
+                android.os.VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60), -1)
+            )
         }
         wakeTicker.trySend(Unit)
     }
@@ -161,12 +408,23 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     enableAudioTrackPlaybackParams: Boolean,
                 ) =
                     androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableFloatOutput(floatOutput)
+                        .setAudioTrackProvider { config, attrs, id ->
+                            androidx.media3.exoplayer.audio.DefaultAudioSink.AudioTrackProvider
+                                .DEFAULT
+                                .getAudioTrack(config, attrs, id)
+                                .also {
+                                    it.addOnRoutingChangedListener(
+                                        routing,
+                                        android.os.Handler(mainLooper),
+                                    )
+                                }
+                        }
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .setAudioProcessorChain(
                             androidx.media3.exoplayer.audio.DefaultAudioSink
                                 .DefaultAudioProcessorChain(
-                                    arrayOf(),
+                                    arrayOf(SignalProcessor(bridge.signal)),
                                     level.processor(),
                                     androidx.media3.common.audio.SonicAudioProcessor(),
                                 )
@@ -192,7 +450,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         val next = buildPlayer(false)
         val items = List(old.mediaItemCount) { old.getMediaItemAt(it) }
         if (items.isNotEmpty()) {
-            next.setMediaItems(items, old.currentMediaItemIndex, old.currentPosition.coerceAtLeast(0))
+            next.setMediaItems(
+                items,
+                old.currentMediaItemIndex,
+                old.currentPosition.coerceAtLeast(0),
+            )
             next.prepare()
         }
         // Keep the same shuffled order, so "up next" does not change under the listener.
@@ -224,7 +486,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         player = next
         session.setPlayer(next)
         old.release()
-        next.setAudioAttributes(attributes, true)
+        next.setAudioAttributes(attributes, !speechFocus)
         // Listen only now, so loading the same queue does not count as a new play.
         next.addListener(this)
         next.playWhenReady = resume
@@ -284,12 +546,15 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 Intent(this, dev.echo.MainActivity::class.java)
                     .setAction(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    ),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         )
         session = builder.build()
         bridge.service = this
+        manager?.registerAudioDeviceCallback(devices, android.os.Handler(mainLooper))
         repository.observe()
         scope.launch {
             bridge.state
@@ -300,7 +565,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     runCatching {
                         dev.echo.widget.TurntableWidget().updateAll(this@PlaybackService)
                     }
-                    runCatching { dev.echo.widget.AlbumCardWidget().updateAll(this@PlaybackService) }
+                    runCatching {
+                        dev.echo.widget.AlbumCardWidget().updateAll(this@PlaybackService)
+                    }
                 }
         }
         scope.launch {
@@ -311,9 +578,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                         prefs[Keys.gapless] != it[Keys.gapless]
                 )
                     crossfade.cancel()
+                val before = prefs
+                val speedKey =
+                    current?.takeIf { it.podcast }?.let { Keys.speed(it.folder) } ?: Keys.musicSpeed
+                if (before[speedKey] != it[speedKey] && restored && before.asMap().isNotEmpty())
+                    speedOverride = null
                 prefs = it
+                val plan = withContext(Dispatchers.Default) { Plan.from(it) }
+                if (plan != bridge.signal.plan) bridge.signal.plan = plan
+                val useFloat = it[Keys.hiRes] == true && plan == Plan()
+                val rebuild = useFloat != floatOutput
+                floatOutput = useFloat
+                if (it[Keys.perDevice] == true && it[Keys.outputProfile] != route.id)
+                    repository.edit { p -> p.changeOutput(route.id) }
                 val level = SilenceLevel.of(it)
-                if (level != silenceLevel) {
+                if (rebuild || level != silenceLevel) {
                     silenceLevel = level
                     rebuildPlayer()
                 }
@@ -325,23 +604,19 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 catalog = it
                 if (!restored && it.tracks.isNotEmpty()) {
                     restored = true
-                    val saved = db.transport()
-                    if (saved != null && player.mediaItemCount == 0) {
-                        val array = JSONArray(saved.queue)
-                        val ids = List(array.length()) { i -> array.getString(i) }
-                        val items = ids.mapNotNull(it.index::get)
-                        if (items.isNotEmpty()) {
-                            val i =
-                                ids.take(saved.index)
-                                    .count(it.index::containsKey)
-                                    .coerceAtMost(items.lastIndex)
-                            player.setMediaItems(
-                                items.map(Track::item),
-                                i,
-                                if (items[i].id == ids.getOrNull(saved.index)) saved.position else 0,
-                            )
-                            player.prepare()
-                        }
+                    val existing = db.queues()
+                    if (existing.isNotEmpty()) {
+                        existing.forEach { row -> saved[row.name] = row }
+                        names = (listOf("Main") + saved.keys).distinct()
+                    }
+                    val row =
+                        existing.firstOrNull { r -> r.active }
+                            ?: db.transport()?.let { v ->
+                                SavedQueue("Main", v.queue, v.index, v.position, 0, false, true)
+                            }
+                    if (row != null && player.mediaItemCount == 0) {
+                        queueName = row.name
+                        restoreQueue(row, false)
                     }
                 }
             }
@@ -374,6 +649,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         }
 
     fun start(list: List<Track>, index: Int, shuffle: Boolean) {
+        if (switching) return
+        if (list.getOrNull(index)?.podcast == true) speedOverride = null
+        if (repeatLeft > 0) repeatTimes(0)
         val i = index.coerceIn(list.indices)
         val track = list[i]
         val pos =
@@ -400,15 +678,20 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     fun sleep(minutes: Int) {
         deadline =
             if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60000L else minutes.toLong()
-        player.pauseAtEndOfMediaItems = minutes < 0
+        stopAfter = (-minutes).coerceIn(0, 99)
+        player.pauseAtEndOfMediaItems = stopAfter == 1
+        wakeTicker.trySend(Unit)
         crossfade.cancel()
     }
 
     private fun configure() {
         val t = current
+        focusForSpeech(t?.podcast == true && prefs[Keys.duckGrace] == true)
         val speed =
-            if (t?.podcast == true) (prefs[Keys.speed(t.folder)] ?: 20).coerceIn(10, 60) / 20f
-            else (prefs[Keys.musicSpeed] ?: 20).coerceIn(10, 60) / 20f
+            speedOverride?.let { it / 20f }
+                ?: if (t?.podcast == true)
+                    (prefs[Keys.speed(t.folder)] ?: 20).coerceIn(10, 60) / 20f
+                else (prefs[Keys.musicSpeed] ?: 20).coerceIn(10, 60) / 20f
         player.playbackParameters = PlaybackParameters(speed, pitchRatio(prefs[Keys.pitch] ?: 0))
         // DefaultAudioSink's processor chain routes this to SilenceSkippingAudioProcessor.
         player.skipSilenceEnabled = prefs[Keys.silence] == true
@@ -417,11 +700,17 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
         if (player.isPlaying) section?.restartAt(player.currentPosition)?.let { player.seekTo(it) }
+        if (now - volumeAt >= 300) {
+            volumeAt = now
+            val v = manager?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: -1
+            if (v == 0 && lastVolume > 0 && prefs[Keys.zeroPause] == true) player.pause()
+            lastVolume = v
+        }
         val left = player.duration - player.currentPosition
         val realTimeLeft = (left / player.playbackParameters.speed).toLong()
         val remaining =
             when {
-                deadline < 0 && player.duration > 0 ->
+                stopAfter == 1 && player.duration > 0 ->
                     (left / player.playbackParameters.speed).toLong()
                 deadline > 0 -> deadline - now
                 else -> Long.MAX_VALUE
@@ -440,8 +729,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 if (progress >= 1f) fadeStart = null
                 progress
             } ?: 1f
-        // The sleep timer fades out over its last 20 seconds.
-        val timer = (remaining / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f) * fade
+        val timer =
+            (remaining / ((prefs[Keys.sleepFade] ?: 15).coerceIn(5, 60) * 1000f)).coerceIn(0f, 1f) *
+                fade
         val t = current
         val normal = rack.apply(player, prefs, t) * timer
         val next = player.nextMediaItemIndex
@@ -485,10 +775,18 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 player.isPlaying,
                 player.shuffleModeEnabled,
                 player.repeatMode,
-                if (deadline > 0) remaining.coerceAtLeast(0) else deadline,
+                if (deadline > 0 || (stopAfter == 1 && player.duration > 0))
+                    remaining.coerceAtLeast(0)
+                else deadline,
                 message,
                 section,
                 player.nextMediaItemIndex,
+                route.label,
+                queueName,
+                names,
+                stopAfter,
+                repeatLeft,
+                (player.playbackParameters.speed * 20f).toInt(),
             )
         bridge.mutable.value = state
     }
@@ -523,15 +821,29 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private fun store() {
         measure()
         lastSave = SystemClock.elapsedRealtime()
+        if (loading || !restored && queue.isEmpty()) return
         val ids = queue
         val index = player.currentMediaItemIndex
         val pos = player.currentPosition.coerceAtLeast(0)
         progress(player.currentMediaItem?.mediaId, pos, player.playbackState == Player.STATE_ENDED)
+        val row =
+            SavedQueue(
+                queueName,
+                "",
+                index,
+                pos,
+                (player.playbackParameters.speed * 20f).toInt(),
+                player.shuffleModeEnabled,
+                true,
+            )
+        saved[queueName] = row
+        snapshots[queueName] = ids
+        if (queueName !in names) names = names + queueName
         writes.trySend {
             val encoded =
                 encodedQueue?.takeIf { it.first === ids }?.second
                     ?: JSONArray(ids).toString().also { encodedQueue = ids to it }
-            db.save(Transport(queue = encoded, index = index, position = pos))
+            db.checkpoint(row.copy(ids = encoded))
         }
     }
 
@@ -547,12 +859,35 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
             crossfade.cancel()
+            insertAt = -1
             queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
             store()
         }
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        insertAt = -1
+        if (!loading) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && repeatLeft > 0) {
+                repeatLeft--
+                if (repeatLeft <= 1) {
+                    player.repeatMode = Player.REPEAT_MODE_OFF
+                    repeatLeft = 0
+                }
+            } else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                if (repeatLeft > 0) repeatTimes(0)
+                if (speedKey() != previousSpeedKey) speedOverride = null
+            }
+            if (
+                stopAfter > 1 &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
+                stopAfter--
+                player.pauseAtEndOfMediaItems = stopAfter == 1
+            }
+        }
+        previousSpeedKey = speedKey()
         section = null
         pendingCount = true
         message = null
@@ -562,6 +897,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         if (
             t?.podcast == true &&
                 player.currentPosition == 0L &&
+                !loading &&
                 reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
         )
             catalog.progress[t.id]
@@ -609,6 +945,9 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (speechFocus) {
+            if (playWhenReady) focusForSpeech(true) else if (!deferredPlay) releaseSpeech()
+        }
         if (playWhenReady && (prefs[Keys.fadeIn] ?: 0) > 0) {
             player.volume = 0f
             fadeStart = SystemClock.elapsedRealtime()
@@ -633,6 +972,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
 
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
         crossfade.cancel()
+        if (!loading && queue.isNotEmpty()) store()
     }
 
     override fun onRepeatModeChanged(repeatMode: Int) {
@@ -645,6 +985,8 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
 
     override fun onDestroy() {
         if (player.mediaItemCount > 0) store()
+        releaseSpeech()
+        manager?.unregisterAudioDeviceCallback(devices)
         bridge.service = null
         bridge.mutable.value = bridge.mutable.value.copy(playing = false, sleep = 0)
         scope.cancel()

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import dev.echo.data.local.Keys
 import dev.echo.data.local.motionEnabled
 import kotlinx.coroutines.delay
 
@@ -108,14 +109,14 @@ fun Modifier.arrive(index: Int): Modifier {
 
 @Composable
 fun Navigation(routes: Routes) {
-    val titles = listOf("Home", "Search", "Library")
+    val titles = orderedNames(Pref.current[Keys.navOrder], defaultTabs)
     val filled = listOf(Icons.Rounded.Home, Icons.Rounded.Search, Icons.Rounded.LibraryMusic)
     val outlined = listOf(Icons.Outlined.Home, Icons.Outlined.Search, Icons.Outlined.LibraryMusic)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         val cell = maxWidth / 3
         val left by
             animateDpAsState(
-                cell * routes.tab + (cell - 68.dp) / 2,
+                cell * titles.indexOf(defaultTabs[routes.tab]) + (cell - 68.dp) / 2,
                 spring(.78f, 380f),
                 label = "Navigation pill",
             )
@@ -126,7 +127,8 @@ fun Navigation(routes: Routes) {
                 .background(Accent.copy(.19f))
         )
         Row(Modifier.fillMaxWidth()) {
-            titles.forEachIndexed { i, title ->
+            titles.forEach { title ->
+                val i = defaultTabs.indexOf(title)
                 val active = i == routes.tab
                 val color by
                     animateColorAsState(if (active) Accent else Dim, tween(220), label = "Tab")
