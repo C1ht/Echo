@@ -43,13 +43,21 @@ Kotlin 2.0, Jetpack Compose with Material 3, Hilt, Room, DataStore Preferences, 
   - `PlaybackService.kt`: owns the ExoPlayer, sleep timer, A-B loop and shake.
   - `Transport.kt`: `Playback`, the bridge from the UI to the service, plus `Now`, the UI state.
   - `Effects.kt`: EQ presets, `FxConfig` and the per-session effect rack.
-  - `Crossfade.kt`: crossfade between two players.
+  - `Crossfade.kt`: crossfade between two players. `ShuffleCarry.kt` carries the shuffle order
+    over to the incoming player.
   - `Shake.kt`, `Skips.kt`, `EchoTile.kt`: shake detection, early-skip rule, Quick Settings tile.
 - `viewmodel/MainViewModel.kt`: the one ViewModel. UI reads it through `VM.current`.
 - `ui/`: Compose screens. The composition locals used everywhere are `VM`, `Nav`, `Pref`,
   `DB` and `Active` (the current track). `Settings.kt` holds the shared controls
   (`Toggle`, `Adjust`, `Section`); `App.kt` holds `Title`, `Label` and `Chips`.
-- `widget/`: Glance widgets.
+- `ui/PlayerSheet.kt`: the drag-to-open player sheet (`SheetPhysics` decides fling or snap).
+- `ui/icons/`: Echo's own icons, as extension properties named like the Material icons they
+  replace. Import each one by name (`import dev.echo.ui.icons.Share`): an explicit import wins
+  over the Material wildcard imports, so `Icons.Rounded.Share` draws Echo's icon. `IconsTest`
+  checks the set.
+- `widget/`: Glance widgets. Read playback state inside `provideContent` with
+  `rememberWidgetData`, so a running widget session updates. `Turntable.kt` builds the
+  spinning record as RemoteViews.
 - `res/`: launcher icons are `activity-alias` entries in the manifest (see `ui/AppIcons.kt`).
 
 ## Conventions

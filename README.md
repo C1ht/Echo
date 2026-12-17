@@ -39,22 +39,22 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 | --- | --- |
 | **Hear something different** | Play the [Daily mix](GUIDE.md#mixes-and-local-radio) on Home and tune it by mood or folder, or try the **Smart mixes**: High-Energy, Late Night Chill and Forgotten Bangers, built from tempo and loudness that Echo measures on the phone. |
 | **Start with one song** | Long-press it and choose **Start local radio** for a queue drawn from the rest of your music. |
-| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Turntable, Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. |
+| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Turntable, Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. Drag the mini player up and the player follows your finger. |
 | **Make it yours** | Pick one of four launcher icons under **Appearance → App icon**, choose a background, customize gestures and decide which sections appear on Home. |
 | **Sing along** | Lyrics with word timings fill in word by word. No lyrics yet? Tap **Add lyrics**, paste the words and tap along to sync each line. |
 | **Practice a chorus** | Long-press the seek bar to set a loop from A to B, or drop colored hot cues and tap one to jump back to it. |
-| **Skip around a podcast** | Open the chapter list of MP3, M4A and Opus episodes, and pick how hard **Skip silence** trims pauses. |
+| **Skip around a podcast** | Open the chapter list of MP3, M4A and Opus episodes, including Apple-style chapter tracks, and pick how hard **Skip silence** trims pauses. |
 | **Share a lyric** | Select up to five lines and make a card in one of four styles, then share it or save it to Pictures. |
 | **Look back** | Open Echo Wrapped from Home for listening hours, top tracks and artists, streaks and a calendar by month, year or all time. |
 | **Shape the sound** | Use ten EQ bands and saved presets, reverb, bass boost and a volume leveler, or one-tap looks like **Slowed + Reverb** and **Nightcore**. |
 | **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
-| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file. |
+| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file, word timings included. |
 | **Catch up on a show** | Resume an episode from Home, see time left, and let Echo queue the next unplayed episode. |
 | **Fall asleep to a book** | Set a timer or stop at the end of the current track. The volume fades over the last 20 seconds, and a shake adds ten minutes. |
 | **Drive** | Open **Drive mode** for big text and whole-screen gestures: swipe to skip, drag for volume, tap to pause. |
 | **Control it from anywhere** | Add the pill player, album card or turntable widget, or the Echo tile in Quick Settings. |
-| **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
-| **Keep your history safe** | Back up playlists, play history, hot cues and settings to a JSON file, and merge it back on a new phone. |
+| **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk and "- Topic" channel names from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
+| **Keep your history safe** | Back up playlists, play history, hot cues, folder rules, the queue and settings to a JSON file, and merge it back on a new phone. |
 
 **Audio formats:** FLAC, MP3, M4A, AAC, Opus, Ogg Vorbis, WAV, ALAC
 
