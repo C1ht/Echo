@@ -34,7 +34,17 @@ constructor(
     private val settings: Settings,
     private val analyzer: Analyzer,
 ) {
-    val recap = dao.recap()
+    // Track ids are file paths, so stats can guess missing artists like the catalog does.
+    val recap =
+        dao.recap()
+            .map { rows ->
+                rows.map { row ->
+                    dev.echo.domain.usecase.shownArtist(row.artist, row.title, row.trackId).let {
+                        if (it == row.artist) row else row.copy(artist = it)
+                    }
+                }
+            }
+            .flowOn(Dispatchers.Default)
     val features = dao.features()
     val history = dao.history()
     val catalog =

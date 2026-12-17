@@ -275,7 +275,8 @@ fun CleanerScreen(close: () -> Unit) {
 
 @Composable
 private fun Change(label: String, before: String, after: String?) {
-    if (after == null) return
+    // ARTIST can be rewritten unchanged when a title split confirms it; nothing to show then.
+    if (after == null || after == before) return
     Text(
         "$label: $before",
         color = Dim,
