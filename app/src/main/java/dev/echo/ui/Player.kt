@@ -113,7 +113,7 @@ fun <T> State<Now>.select(pick: (Now) -> T): State<T> =
     remember(this) { derivedStateOf { pick(value) } }
 
 @Composable
-fun Mini(t: Track, motion: PlayerMotion) {
+fun Mini(t: Track, sheet: PlayerSheet, motion: PlayerMotion) {
     val nav = Nav.current
     val audio = VM.current.audio
     val now = audio.state.collectAsStateWithLifecycle()
@@ -125,22 +125,13 @@ fun Mini(t: Track, motion: PlayerMotion) {
     val docked = mini == "Docked"
     Box(
         Modifier.testTag("mini")
+            .sheetAnchor(sheet)
             .padding(horizontal = if (docked) 0.dp else 9.dp, vertical = 4.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (docked) 0.dp else if (compact) 32.dp else 22.dp))
             .background(Brush.horizontalGradient(listOf(color, lerp(color, Raised, 0.42f))))
             .clickable { nav.player = true }
-            .skipGesture(audio)
-            .pointerInput(Unit) {
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy < -28.dp.toPx()) nav.player = true },
-                ) { c, y ->
-                    c.consume()
-                    dy += y
-                }
-            }
+            .miniGestures(audio, sheet)
     ) {
         if (Pref.current.backgroundStyle() in listOf("Flow", "Blur"))
             SoftCover(t, Modifier.matchParentSize(), .14f)
@@ -208,7 +199,7 @@ fun Track.quality() =
         .joinToString("  •  ")
 
 @Composable
-fun FullPlayer(t: Track, motion: PlayerMotion) {
+fun FullPlayer(t: Track, sheet: PlayerSheet, motion: PlayerMotion) {
     val style = Pref.current.playerStyle()
     val scrollText = Pref.current[Keys.scrollTitles] != false && Pref.current.motionEnabled()
     val glass = style == "Liquid Glass"
@@ -228,8 +219,6 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
         }
     val nav = Nav.current
     val audio = VM.current.audio
-    val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
     val scroll = rememberScrollState()
     val height = LocalConfiguration.current.screenHeightDp
     val width = LocalConfiguration.current.screenWidthDp
@@ -237,22 +226,9 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
         nav.player = false
     }
     BackHandler { dismiss() }
-    val drag =
-        Modifier.pointerInput(Unit) {
-            detectVerticalDragGestures(
-                onDragEnd = {
-                    if (offset.value > 86.dp.toPx()) dismiss()
-                    else scope.launch { offset.animateTo(0f) }
-                },
-                onDragCancel = { scope.launch { offset.animateTo(0f) } },
-            ) { c, y ->
-                if (scroll.value == 0 && (y > 0 || offset.value > 0)) {
-                    c.consume()
-                    scope.launch { offset.snapTo((offset.value + y).coerceAtLeast(0f)) }
-                }
-            }
-        }
-    Box(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
+    // Dragging down moves the whole sheet with the finger; see PlayerSheet.
+    val drag = Modifier.sheetDrag(sheet) { scroll.value == 0 }
+    Box(Modifier.fillMaxSize()) {
         Backdrop(t) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Column(

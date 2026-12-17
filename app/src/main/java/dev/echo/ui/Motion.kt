@@ -39,7 +39,9 @@ data class PlayerMotion(
 @Composable
 fun SharedTransitionScope.playerMotion(visibility: AnimatedVisibilityScope): PlayerMotion {
     if (!Pref.current.motionEnabled()) return PlayerMotion(Modifier, Modifier, Modifier, Modifier)
-    val physics = BoundsTransform { _, _ -> spring(.84f, 290f) }
+    // The player transition is seeked by PlayerSheet, which owns the spring, so the bounds move
+    // linearly with its progress.
+    val physics = BoundsTransform { _, _ -> tween(SHEET_MS, easing = LinearEasing) }
     return PlayerMotion(
         Modifier.sharedElement(
             rememberSharedContentState("cover"),

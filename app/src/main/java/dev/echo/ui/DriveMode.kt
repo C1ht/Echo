@@ -83,6 +83,7 @@ fun DriveMode() {
     val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
     var volume by remember { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
     var showVolume by remember { mutableStateOf(false) }
+    val systemPanel by rememberUpdatedState(prefs[Keys.driveSystemVolume] == true)
     var dragging by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf("") }
     var flashes by remember { mutableIntStateOf(0) }
@@ -175,7 +176,11 @@ fun DriveMode() {
                         val next = DriveGestures.volume(start, dy, size.height * .6f, max)
                         if (next != volume) {
                             volume = next
-                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                            audio.setStreamVolume(
+                                AudioManager.STREAM_MUSIC,
+                                next,
+                                if (systemPanel) AudioManager.FLAG_SHOW_UI else 0,
+                            )
                             buzz(HapticFeedbackType.TextHandleMove)
                         }
                     }

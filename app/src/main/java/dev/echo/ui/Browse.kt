@@ -484,7 +484,6 @@ fun LibraryScreen() {
         if (category == "Playlists")
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
         if (folder) FolderOptions(path, rows)
-        else Btn(Icons.Rounded.Radar, SKIP_RADAR) { nav.category = SKIP_RADAR }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
     Chips(
@@ -518,6 +517,13 @@ fun LibraryScreen() {
             }
         }
         Spacer(Modifier.weight(1f))
+        // Listening insights sit beside the layout switch, so the header stays uncrowded and
+        // they stay reachable inside folders too.
+        Btn(Icons.Rounded.Radar, SKIP_RADAR) {
+            nav.folder = ""
+            nav.category = SKIP_RADAR
+        }
+        Btn(Icons.Rounded.Insights, "Echo Wrapped") { nav.wrapped = true }
         Btn(
             if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
             "Change layout",
