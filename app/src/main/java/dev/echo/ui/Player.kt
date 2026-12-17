@@ -880,6 +880,7 @@ fun LyricsScreen(t: Track) {
         }
         editing?.let { LyricsEditor(it) { editing = null } }
         card?.let { (track, quote) -> CardStudio(track, quote) { card = null } }
+        LrcAccess()
     }
 }
 

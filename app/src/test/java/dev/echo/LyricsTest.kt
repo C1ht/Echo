@@ -138,6 +138,18 @@ class LyricsTest {
     }
 
     @Test
+    fun lrcFolderPickerStartsAtTheSongsFolder() {
+        val id = { path: String -> dev.echo.ui.storageFolderId(path) }
+        assertEquals("primary:Music/Album", id("/storage/emulated/0/Music/Album/a.mp3"))
+        assertEquals("primary:", id("/storage/emulated/10/a.mp3"))
+        assertEquals("1A2B-3C4D:Podcasts", id("/storage/1A2B-3C4D/Podcasts/b.m4a"))
+        assertEquals("1A2B-3C4D:", id("/storage/1A2B-3C4D/b.m4a"))
+        assertNull(id("/storage/emulated/a.mp3"))
+        assertNull(id("/Documents/com.example/x/a.mp3"))
+        assertNull(id("a.mp3"))
+    }
+
+    @Test
     fun plainDropsTags() {
         assertEquals(listOf("Word by word", "Plain line"), Lrc.plain(enhanced))
         assertEquals(listOf("a", "b"), Lrc.plain("a\n\n b \n"))
