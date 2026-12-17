@@ -82,6 +82,7 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
     fun restore(uri: Uri) = run {
         messages.emit(library.restore(uri))
         library.scan()
+        audio.resumeSaved()
     }
 
     fun voiceSearch(query: String) = run {

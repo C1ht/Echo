@@ -38,6 +38,9 @@ interface PlaybackRepository {
     fun remove(index: Int)
 
     fun jump(index: Int)
+
+    /** Loads the queue saved in the database into an empty player, e.g. after a restore. */
+    fun resumeSaved()
 }
 
 enum class LoopAction {
