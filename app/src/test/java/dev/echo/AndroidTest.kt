@@ -232,7 +232,9 @@ class AndroidTest {
             compose.onAllNodesWithText("Daily mix").fetchSemanticsNodes().isNotEmpty()
         }
         capture(".mix.png")
-        compose.onNodeWithContentDescription("Build a mix").performClick()
+        compose.onNodeWithContentDescription("Customize daily mix").performClick()
+        compose.onNodeWithText("Using your whole library").assertExists()
+        compose.onNodeWithText("Build a custom mix").performClick()
         compose.onNodeWithText("Folk").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText("1 track  ·  1:00").fetchSemanticsNodes().isNotEmpty()
@@ -329,13 +331,18 @@ class AndroidTest {
                 compose.onNodeWithContentDescription("Next").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Lyrics").performScrollTo().performClick()
                 compose.onNodeWithContentDescription("Share lyric card").performClick()
-                compose.onNodeWithText("Share PNG · 1").assertExists()
+                compose.onNodeWithText("Create card · 1").performClick()
+                compose.onNodeWithText("Share PNG").assertExists()
+                compose.onNodeWithText("Blurred art").assertExists()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
                 compose.onAllNodesWithContentDescription("Back").onLast().performClick()
-                compose.onNodeWithContentDescription("Audio").performScrollTo().performClick()
-                compose.onNodeWithText("Pitch · semitones").assertExists()
-                compose.onNodeWithText("Equalizer & ReplayGain").performScrollTo().performClick()
+                compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+                compose.onNodeWithContentDescription("Audio FX").performScrollTo().performClick()
                 compose.onNodeWithText("16.0k").performScrollTo().assertExists()
+                compose.onNodeWithText("Effects").performClick()
+                compose.onNodeWithText("Slowed + Reverb").assertExists()
+                compose.onNodeWithText("Speed & pitch").performClick()
+                compose.onNodeWithText("Pitch · semitones").assertExists()
             } else compose.onNodeWithContentDescription("Minimize").performClick()
         }
     }

@@ -32,8 +32,11 @@ constructor(
     private val dao: LibraryDao,
     private val scanner: Scanner,
     private val settings: Settings,
+    private val analyzer: Analyzer,
 ) {
     val recap = dao.recap()
+    val features = dao.features()
+    val history = dao.history()
     val catalog =
         combine(dao.tracks(), dao.lists(), dao.entries(), dao.progress(), dao.lyrics()) {
                 tracks,
@@ -42,23 +45,48 @@ constructor(
                 progress,
                 lyrics ->
                 Catalog(
-                    tracks,
-                    lists,
-                    entries,
-                    progress.associateBy { it.id },
-                    lyrics.associateBy { it.id },
-                )
+                        tracks,
+                        lists,
+                        entries,
+                        progress.associateBy { it.id },
+                        lyrics.associateBy { it.id },
+                    )
+                    // Build the id index here, off the main thread. Otherwise the first lookup
+                    // (EchoApp's composition) builds it on every emission, which comes every
+                    // few seconds while a podcast saves its progress.
+                    .also { it.index }
             }
             .flowOn(Dispatchers.Default)
     val rules = dao.rules()
     val options = settings.flow
     val status = scanner.status.asStateFlow()
 
-    suspend fun refresh() = scanner.scan()
+    suspend fun refresh() = scanner.scan().also { analyzer.start() }
+
+    /** Tracks skipped in their first seconds, most recent first (Skip Radar). */
+    val skips = dao.earlySkips(dev.echo.playback.EARLY_SKIP_MS)
+
+    suspend fun keep(id: String) = dao.clearSkips(id)
+
+    /** Forgets a deleted file's skips and rescans so it leaves the library. */
+    suspend fun deleted(id: String) {
+        dao.clearSkips(id)
+        refresh()
+    }
 
     suspend fun favorite(id: String) = dao.heart(id)
 
     suspend fun shift(id: String, delta: Long) = dao.shift(id, delta)
+
+    suspend fun peaks(track: Track) = dev.echo.data.local.Waveform.load(context, track, dao)
+
+    fun cues(id: String) = dao.cues(id)
+
+    suspend fun chapters(track: Track) = dev.echo.data.local.Chapters.load(context, track)
+
+    suspend fun addCue(cue: HotCue) = dao.addCue(cue)
+
+    suspend fun removeCue(id: Long) = dao.removeCue(id)
 
     suspend fun save(name: String, ids: List<String>, list: Long?) = dao.playlist(name, ids, list)
 
@@ -91,14 +119,26 @@ constructor(
         refresh()
     }
 
+    // One watcher per process, started by the UI or the playback service, whichever comes first.
+    // It lives as long as the process, so downloads appear while either one is alive.
+    private val watcher = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val watching = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** Starts watching MediaStore and SAF folders for new or removed audio; safe to call often. */
+    fun observe() {
+        if (watching.compareAndSet(false, true)) watcher.launch { watch() }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-    suspend fun observe() {
+    private suspend fun watch() {
+        analyzer.start()
         combine(options.map { it[Keys.automatic] != false }.distinctUntilChanged(), rules) {
                 enabled,
                 folders ->
-                enabled to folders
+                enabled to folders.mapNotNull { it.tree?.takeIf { _ -> it.mode != Mode.EXCLUDE } }
             }
-            .flatMapLatest { (enabled, folders) ->
+            .distinctUntilChanged()
+            .flatMapLatest { (enabled, trees) ->
                 if (!enabled) emptyFlow()
                 else
                     callbackFlow<Unit> {
@@ -109,17 +149,33 @@ constructor(
                                 }
                             }
                         val cr = context.contentResolver
-                        (listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) +
-                                folders.mapNotNull { it.tree?.let(Uri::parse) })
-                            .forEach {
-                                runCatching { cr.registerContentObserver(it, true, observer) }
+                        runCatching {
+                            cr.registerContentObserver(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                true,
+                                observer,
+                            )
+                        }
+                        // Documents providers only report changes in folders with an open cursor.
+                        val cursors =
+                            withContext(Dispatchers.IO) {
+                                trees.flatMap {
+                                    runCatching { scanner.watch(Uri.parse(it), observer) }
+                                        .getOrDefault(emptyList())
+                                }
                             }
                         trySend(Unit)
-                        awaitClose { cr.unregisterContentObserver(observer) }
+                        awaitClose {
+                            cr.unregisterContentObserver(observer)
+                            cursors.forEach { runCatching { it.close() } }
+                        }
                     }
             }
-            .debounce(1300)
+            // Downloaders write, tag and rename a file in quick steps; wait for them to settle.
+            .debounce(WATCH_SETTLE_MS)
             .conflate()
-            .collect { refresh() }
+            .collect { runCatching { refresh() } }
     }
 }
+
+const val WATCH_SETTLE_MS = 3000L

@@ -119,6 +119,21 @@ class MigrationTest {
                 assertEquals(listOf("2024-02", "2024-01"), months.map { it.month })
                 assertEquals(listOf(20000L, 60000L), months.map { it.millis })
                 assertEquals(2L, months.sumOf { it.plays })
+                // Version 3 adds cached waveform peaks and hot cues.
+                val peaks = floatArrayOf(0f, .5f, 1f)
+                dao.savePeaks(WaveformCache("u|1", encodePeaks(peaks)))
+                assertArrayEquals(peaks, decodePeaks(dao.peaks("u|1")!!), 0f)
+                val id = dao.addCue(HotCue(trackId = "a", position = 42000, color = 7))
+                dao.addCue(HotCue(trackId = "a", position = 1000, color = 8))
+                assertEquals(listOf(1000L, 42000L), dao.cues("a").first().map { it.position })
+                dao.removeCue(id)
+                assertEquals(listOf(1000L), dao.cues("a").first().map { it.position })
+                // Version 4 adds skips and tempo/energy features.
+                dao.addSkip(Skip(trackId = "a", time = 5, position = 3000))
+                dao.addSkip(Skip(trackId = "a", time = 9, position = 60000))
+                assertEquals(1L, dao.earlySkips(10_000).first().single().times)
+                dao.saveFeatures(listOf(TrackFeatures("a", "1", 128f, .7f)))
+                assertEquals(128f, dao.allFeatures().single().bpm)
             }
         } finally {
             db.close()
@@ -161,7 +176,12 @@ class MigrationTest {
             Bitmap.createBitmap(150, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
         val image = renderCard(cover, track, "A first verse\nA second line", 0xff38412c.toInt())
         assertEquals(1080, image.width)
-        assertEquals(Color.CYAN, image.getPixel(180, 160))
+        assertEquals(Color.CYAN, image.getPixel(150, image.height - 150))
+        for (theme in dev.echo.ui.CardTheme.entries) {
+            val big = renderCard(cover, track, "A line", 0xff38412c.toInt(), theme, false, 2f)
+            assertEquals(2160, big.width)
+            assertNotEquals(Color.CYAN, big.getPixel(300, big.height - 300))
+        }
         val data = java.io.ByteArrayOutputStream()
         assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, data))
         assertEquals(1080, BitmapFactory.decodeByteArray(data.toByteArray(), 0, data.size()).width)

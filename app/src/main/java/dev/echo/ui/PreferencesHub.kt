@@ -75,7 +75,14 @@ private val pages =
             "Scan, permissions and folder rules",
             Icons.Rounded.Folder,
             Color(0xffb7e493),
-            "files detect storage automatic permission access exclude whitelist rescan",
+            "files detect storage automatic permission access exclude whitelist rescan ytdlnis clean tags",
+        ),
+        Page(
+            "Drive mode & backup",
+            "Gesture player, back up and restore",
+            Icons.Rounded.DirectionsCar,
+            Color(0xff9fd8ff),
+            "car pocket gestures driving big buttons export import restore json playlists history settings transfer",
         ),
     )
 
@@ -143,7 +150,7 @@ fun SettingsIndex(query: String, update: (String) -> Unit, open: (String) -> Uni
             }
         }
     }
-    Label("Echo 1.3   ·   On this device", Modifier.padding(vertical = 20.dp))
+    Label("Echo 1.4   ·   On this device", Modifier.padding(vertical = 20.dp))
 }
 
 @Composable
@@ -218,6 +225,7 @@ fun PlayerPreferences() {
     Choices(listOf("Queue", "Track options", "Audio", "Off"), p[Keys.hold] ?: "Queue") {
         vm.set(Keys.hold, it)
     }
+    Toggle("Double tap edges to skip 10 seconds", Keys.edgeSeek, true)
     Toggle("Swipe to change tracks", Keys.skipSwipe, true)
     Toggle("Haptic feedback", Keys.haptic, true)
     Section("Track information")

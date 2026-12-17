@@ -96,8 +96,40 @@ data class Transport(
     val position: Long,
 )
 
+/** A track skipped by the listener; Skip Radar lists tracks skipped in their first seconds. */
+@Entity(indices = [Index("trackId")])
+data class Skip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val time: Long,
+    val position: Long,
+)
+
+/** Offline tempo and energy estimate for one file version (stamp), filled after scans. */
+@Entity
+data class TrackFeatures(
+    @PrimaryKey val trackId: String,
+    val stamp: String,
+    val bpm: Float,
+    val energy: Float,
+)
+
+/** Decoded amplitude peaks for one file version (uri|stamp), as little-endian floats. */
+@Entity data class WaveformCache(@PrimaryKey val key: String, val peaks: ByteArray)
+
+/** A colored marker a listener dropped on the waveform, to jump straight to a drop or segment. */
+@Entity(indices = [Index("trackId")])
+data class HotCue(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val position: Long,
+    val color: Int,
+)
+
 @Entity(primaryKeys = ["trackId", "month"])
 data class Listening(val trackId: String, val month: String, val millis: Long = 0)
+
+data class SkipCount(val trackId: String, val times: Long, val last: Long)
 
 data class MonthlyPlay(
     val trackId: String,
@@ -110,6 +142,38 @@ data class MonthlyPlay(
 
 @Dao
 abstract class LibraryDao {
+    @Insert abstract suspend fun addSkip(skip: Skip)
+
+    /** Tracks skipped before [within] ms, with how often, most recent first. */
+    @Query(
+        "SELECT trackId, COUNT(*) AS times, MAX(time) AS last FROM Skip WHERE position < :within GROUP BY trackId ORDER BY last DESC"
+    )
+    abstract fun earlySkips(within: Long): kotlinx.coroutines.flow.Flow<List<SkipCount>>
+
+    @Query("DELETE FROM Skip WHERE trackId=:id") abstract suspend fun clearSkips(id: String)
+
+    @Query("SELECT * FROM TrackFeatures") abstract fun features(): kotlinx.coroutines.flow.Flow<List<TrackFeatures>>
+
+    @Query("SELECT * FROM TrackFeatures") abstract suspend fun allFeatures(): List<TrackFeatures>
+
+    @Query("SELECT * FROM PlayHistory") abstract fun history(): Flow<List<PlayHistory>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun saveFeatures(rows: List<TrackFeatures>)
+
+    @Query("SELECT peaks FROM WaveformCache WHERE `key`=:key")
+    abstract suspend fun peaks(key: String): ByteArray?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun savePeaks(row: WaveformCache)
+
+    @Query("SELECT * FROM HotCue WHERE trackId=:id ORDER BY position")
+    abstract fun cues(id: String): kotlinx.coroutines.flow.Flow<List<HotCue>>
+
+    @Insert abstract suspend fun addCue(cue: HotCue): Long
+
+    @Query("DELETE FROM HotCue WHERE id=:id") abstract suspend fun removeCue(id: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun startMonth(row: Listening)
 
@@ -206,6 +270,11 @@ abstract class LibraryDao {
 
     @Upsert protected abstract suspend fun writeLyrics(value: Lyrics)
 
+    /** Lyrics studio: the stored lyrics row, and text written back with its offset reset. */
+    @Query("SELECT * FROM Lyrics WHERE id=:id") abstract suspend fun lyricsOf(id: String): Lyrics?
+
+    @Upsert abstract suspend fun storeLyrics(value: Lyrics)
+
     @Upsert protected abstract suspend fun write(tracks: List<Track>)
 
     @Query("UPDATE Track SET available=0 WHERE id IN (:missing)")
@@ -246,7 +315,64 @@ abstract class LibraryDao {
         albums()
         artists()
     }
+
+    // --- Backup and restore (data/repository/Backup.kt) ---
+
+    /** Runs [block] in one database transaction. */
+    @Transaction open suspend fun atomically(block: suspend () -> Unit) = block()
+
+    @Query("SELECT id, path, favorite, plays, lastPlayed FROM Track")
+    abstract suspend fun backupTracks(): List<TrackState>
+
+    @Query("SELECT id FROM Track WHERE path=:path LIMIT 1")
+    abstract suspend fun idForPath(path: String): String?
+
+    @Query("UPDATE Track SET favorite=:favorite, plays=:plays, lastPlayed=:lastPlayed WHERE id=:id")
+    abstract suspend fun restoreState(id: String, favorite: Boolean, plays: Int, lastPlayed: Long)
+
+    @Query("SELECT * FROM Playlist") abstract suspend fun allPlaylists(): List<Playlist>
+
+    @Query("SELECT * FROM Entry ORDER BY playlistId, ordinal")
+    abstract suspend fun allEntries(): List<Entry>
+
+    @Insert abstract suspend fun restorePlaylist(list: Playlist): Long
+
+    @Insert abstract suspend fun restoreEntries(rows: List<Entry>)
+
+    @Query("SELECT * FROM PlayHistory ORDER BY time")
+    abstract suspend fun allHistory(): List<PlayHistory>
+
+    @Insert abstract suspend fun restoreHistory(rows: List<PlayHistory>)
+
+    @Query("SELECT * FROM Listening") abstract suspend fun allListening(): List<Listening>
+
+    @Upsert abstract suspend fun restoreListening(rows: List<Listening>)
+
+    @Query("SELECT * FROM PodcastProgress")
+    abstract suspend fun allProgress(): List<PodcastProgress>
+
+    @Upsert abstract suspend fun restoreProgress(rows: List<PodcastProgress>)
+
+    @Query("SELECT * FROM HotCue ORDER BY trackId, position")
+    abstract suspend fun allCues(): List<HotCue>
+
+    @Insert abstract suspend fun restoreCues(rows: List<HotCue>)
+
+    @Query("SELECT id, offset FROM Lyrics") abstract suspend fun lyricOffsets(): List<LyricOffset>
+
+    @Query("UPDATE Lyrics SET offset=:offset WHERE id=:id")
+    abstract suspend fun restoreOffset(id: String, offset: Long): Int
 }
+
+data class TrackState(
+    val id: String,
+    val path: String,
+    val favorite: Boolean,
+    val plays: Int,
+    val lastPlayed: Long,
+)
+
+data class LyricOffset(val id: String, val offset: Long)
 
 @Database(
     entities =
@@ -262,9 +388,18 @@ abstract class LibraryDao {
             FolderRule::class,
             Lyrics::class,
             Transport::class,
+            WaveformCache::class,
+            HotCue::class,
+            Skip::class,
+            TrackFeatures::class,
         ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 4,
+    autoMigrations =
+        [
+            AutoMigration(from = 1, to = 2),
+            AutoMigration(from = 2, to = 3),
+            AutoMigration(from = 3, to = 4),
+        ],
 )
 abstract class EchoDb : RoomDatabase() {
     abstract fun library(): LibraryDao

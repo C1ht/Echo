@@ -61,6 +61,25 @@ fun SharedTransitionScope.playerMotion(visibility: AnimatedVisibilityScope): Pla
     )
 }
 
+/** Fades content out toward the top and bottom edges, so lines never end in a hard cut. */
+fun Modifier.fadingEdges(top: Dp, bottom: Dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val h = size.height.coerceAtLeast(1f)
+            val start = (top.toPx() / h).coerceIn(0f, .5f)
+            val end = (1f - bottom.toPx() / h).coerceIn(.5f, 1f)
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    start to Color.Black,
+                    end to Color.Black,
+                    1f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
 @Composable
 fun Modifier.cardPress(onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }

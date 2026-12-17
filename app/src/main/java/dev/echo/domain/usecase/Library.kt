@@ -10,7 +10,13 @@ class Library
 constructor(
     private val repo: LibraryRepository,
     private val files: dev.echo.data.repository.PlaylistFiles,
+    private val lyrics: dev.echo.data.repository.LyricsFiles,
+    private val backup: dev.echo.data.repository.Backup,
 ) {
+    suspend fun backUp(uri: android.net.Uri) = backup.write(uri)
+
+    suspend fun restore(uri: android.net.Uri) = backup.read(uri)
+
     suspend fun load(uri: android.net.Uri, db: dev.echo.data.repository.Catalog) =
         files.read(uri, db)
 
@@ -18,6 +24,8 @@ constructor(
         files.write(uri, items, relative)
 
     val recap = repo.recap
+    val features = repo.features
+    val history = repo.history
     val catalog = repo.catalog
     val rules = repo.rules
     val options = repo.options
@@ -27,9 +35,31 @@ constructor(
 
     suspend fun scan() = repo.refresh()
 
+    val skips = repo.skips
+
+    suspend fun keep(track: Track) = repo.keep(track.id)
+
+    suspend fun deleted(track: Track) = repo.deleted(track.id)
+
     suspend fun favorite(track: Track) = repo.favorite(track.id)
 
-    suspend fun shift(track: Track, delta: Long) = repo.shift(track.id, delta)
+    /** Returns true when the shift was written into the track's .lrc file. */
+    suspend fun shift(track: Track, delta: Long) = lyrics.shift(track, delta)
+
+    suspend fun saveLyrics(track: Track, text: String) = lyrics.save(track, text)
+
+    suspend fun storeLyrics(track: Track, text: String) = lyrics.store(track, text)
+
+    suspend fun peaks(track: Track) = repo.peaks(track)
+
+    fun cues(track: Track) = repo.cues(track.id)
+
+    suspend fun chapters(track: Track) = repo.chapters(track)
+
+    suspend fun addCue(track: Track, position: Long, color: Int) =
+        repo.addCue(HotCue(trackId = track.id, position = position, color = color))
+
+    suspend fun removeCue(cue: HotCue) = repo.removeCue(cue.id)
 
     suspend fun save(name: String, items: List<Track>, list: Long? = null) {
         require(name.isNotBlank())

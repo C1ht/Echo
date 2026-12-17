@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -101,11 +103,22 @@ fun Heart(t: Track) {
     }
 }
 
+/**
+ * One field of the playback state. The caller recomposes when that field changes instead of on
+ * every position update, which arrive up to 33 times a second near the end of a track. [pick] is
+ * remembered once, so it must not capture values that change.
+ */
+@Composable
+fun <T> State<Now>.select(pick: (Now) -> T): State<T> =
+    remember(this) { derivedStateOf { pick(value) } }
+
 @Composable
 fun Mini(t: Track, motion: PlayerMotion) {
     val nav = Nav.current
     val audio = VM.current.audio
-    val now by audio.state.collectAsStateWithLifecycle()
+    val now = audio.state.collectAsStateWithLifecycle()
+    val playing by now.select { it.playing }
+    val error by now.select { it.error }
     val color = Tint.current
     val mini = Pref.current[Keys.mini] ?: "Floating"
     val compact = mini == "Compact"
@@ -145,18 +158,18 @@ fun Mini(t: Track, motion: PlayerMotion) {
                 Modifier.size(if (compact) 38.dp else 46.dp).then(motion.art),
                 if (compact) 28 else 13,
             )
-            if (now.playing) PlayingBars(Modifier.padding(start = 8.dp))
+            if (playing) PlayingBars(Modifier.padding(start = 8.dp))
             Names(
                 t.title,
-                now.error ?: t.artist,
+                error ?: t.artist,
                 Modifier.weight(1f).padding(horizontal = 10.dp).then(motion.metadata),
                 marquee = true,
             )
             if (!compact) Box(motion.favorite) { Heart(t) }
             Box(motion.playback) {
                 Btn(
-                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (now.playing) "Pause" else "Play",
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playing) "Pause" else "Play",
                     size = 31,
                 ) {
                     audio.toggle()
@@ -164,23 +177,25 @@ fun Mini(t: Track, motion: PlayerMotion) {
             }
             if (docked || compact) Btn(Icons.Rounded.SkipNext, "Skip forward") { audio.next() }
         }
-        val progress by
-            animateFloatAsState(
-                (now.position.toFloat() / now.duration.coerceAtLeast(1)).coerceIn(0f, 1f),
-                tween(120),
-                label = "Playback",
-            )
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 15.dp)
-                    .height(3.dp),
-            color = Ink,
-            trackColor = Ink.copy(0.18f),
-        )
+        MiniProgress(now, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** The mini player's progress line, kept apart so position updates recompose only this. */
+@Composable
+private fun MiniProgress(now: State<Now>, modifier: Modifier) {
+    val progress by
+        animateFloatAsState(
+            (now.value.position.toFloat() / now.value.duration.coerceAtLeast(1)).coerceIn(0f, 1f),
+            tween(120),
+            label = "Playback",
+        )
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = modifier.fillMaxWidth().padding(horizontal = 15.dp).height(3.dp),
+        color = Ink,
+        trackColor = Ink.copy(0.18f),
+    )
 }
 
 fun Track.quality() =
@@ -208,6 +223,7 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
             "Expressive" -> .43f
             "SoundCloud" -> .32f
             "Liquid Glass" -> .37f
+            "Turntable" -> .41f
             else -> .395f
         }
     val nav = Nav.current
@@ -279,23 +295,28 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    PlayerCover(
-                        t,
-                        Modifier.padding(vertical = 12.dp)
-                            .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
-                            .then(motion.art)
-                            .shadow(
-                                15.dp,
-                                when (Pref.current[Keys.coverShape]) {
-                                    "Vinyl" -> CircleShape
-                                    "Square" -> RoundedCornerShape(4.dp)
-                                    else -> RoundedCornerShape(radius.dp)
-                                },
-                            )
-                            .skipGesture(audio)
-                            .then(drag),
-                        radius,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        PlayerCover(
+                            t,
+                            Modifier.padding(vertical = 12.dp)
+                                .size(minOf(width - 48, (height * ratio).toInt()).coerceIn(160, 520).dp)
+                                .then(motion.art)
+                                .shadow(
+                                    15.dp,
+                                    when {
+                                        style == "Turntable" -> CircleShape
+                                        Pref.current[Keys.coverShape] == "Vinyl" -> CircleShape
+                                        Pref.current[Keys.coverShape] == "Square" -> RoundedCornerShape(4.dp)
+                                        else -> RoundedCornerShape(radius.dp)
+                                    },
+                                    // The tonearm reaches past the record, which clips itself.
+                                    clip = style != "Turntable",
+                                )
+                                .skipGesture(audio)
+                                .then(drag),
+                            radius,
+                        )
+                    }
                     if (Pref.current[Keys.showQuality] != false)
                         Label(
                             t.quality(),
@@ -335,7 +356,7 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
                     SeekBar(t)
                     Controls(t, motion)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Btn(Icons.Rounded.Tune, "Audio") { nav.sheet = "Audio" }
+                        Btn(Icons.Rounded.Tune, "Audio FX") { nav.sheet = "Audio" }
                         Btn(Icons.Rounded.Lyrics, "Lyrics") { nav.lyrics = true }
                         Btn(Icons.Rounded.Timer, "Sleep timer") { nav.sheet = "Sleep timer" }
                         Btn(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") { nav.sheet = "Queue" }
@@ -349,23 +370,133 @@ fun FullPlayer(t: Track, motion: PlayerMotion) {
     }
 }
 
+private const val UNDO_SEEK_MS = 10_000L
+
 @Composable
 fun SeekBar(t: Track) {
     val audio = VM.current.audio
     val now by audio.state.collectAsStateWithLifecycle()
     var drag by remember(now.id) { mutableStateOf<Float?>(null) }
-    val position = drag?.toLong() ?: now.position
-    TimelineSlider(t, now.playing, position, now.duration, { drag = it }) {
-        drag?.let { audio.seek(it.toLong()) }
-        drag = null
+    // Where playback was before a long jump on the bar, so an accidental tap can be undone.
+    var crumb by remember(now.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(crumb) {
+        if (crumb != null) {
+            delay(6000)
+            crumb = null
+        }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    val vm = VM.current
+    val cues by remember(t.id) { vm.cues(t) }.collectAsStateWithLifecycle(emptyList())
+    var chapters by remember(t.id, t.stamp) { mutableStateOf(emptyList<Chapter>()) }
+    LaunchedEffect(t.id, t.stamp) { chapters = vm.chapters(t) }
+    // A long press opens the marker menu instead of seeking where the finger landed.
+    var held by remember { mutableStateOf<Long?>(null) }
+    var dragged by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<Long?>(null) }
+    val position = drag?.toLong() ?: now.position
+    val ink = Ink
+    val loop = now.loop
+    // Built once per change instead of on every position update.
+    val markers =
+        remember(chapters, cues, loop, ink) {
+            chapters.drop(1).map { Marker(it.start, ink.copy(.75f), chapter = true) } +
+                cues.map { Marker(it.position, Color(it.color)) } +
+                listOfNotNull(loop?.start, loop?.end).map { Marker(it, ink) }
+        }
+    Box {
+        TimelineSlider(
+            t,
+            now.playing,
+            position,
+            now.duration,
+            { drag = it },
+            {
+                drag?.let {
+                    // A tap close to a chapter tick lands exactly on the chapter start.
+                    val target =
+                        if (dragged) it.toLong() else snapToChapter(it.toLong(), chapters, now.duration)
+                    if (held == null) {
+                        if (kotlin.math.abs(target - now.position) >= UNDO_SEEK_MS)
+                            crumb = now.position
+                        audio.seek(target)
+                    }
+                }
+                held = null
+                drag = null
+            },
+            markers = markers,
+            hold = { at ->
+                held = at
+                menu = at
+            },
+            moved = { dragged = it },
+        )
+        val at = menu
+        DropdownMenu(at != null, { menu = null; held = null; drag = null }) {
+            if (at != null) {
+                DropdownMenuItem(
+                    { Text("Add hot cue at " + clock(at)) },
+                    {
+                        vm.addCue(t, at, cueColors[cues.size % cueColors.size].toArgb())
+                        menu = null
+                    },
+                    leadingIcon = {
+                        Box(Modifier.size(12.dp).background(cueColors[cues.size % cueColors.size], CircleShape))
+                    },
+                )
+                DropdownMenuItem(
+                    { Text("Loop from here (A)") },
+                    {
+                        audio.loopBetween(at, now.loop?.end?.takeIf { it > at + 500 })
+                        menu = null
+                    },
+                )
+                val start = now.loop?.start
+                if (start != null && kotlin.math.abs(at - start) >= 500)
+                    DropdownMenuItem(
+                        { Text("Loop to here (B)") },
+                        {
+                            audio.loopBetween(start, at)
+                            menu = null
+                        },
+                    )
+                if (now.loop != null)
+                    DropdownMenuItem(
+                        { Text("Clear loop") },
+                        {
+                            audio.loop(dev.echo.data.repository.LoopAction.CLEAR)
+                            menu = null
+                        },
+                    )
+            }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Label(clock(position))
         val nav = Nav.current
-        now.loop?.let { loop ->
+        val back = crumb
+        if (back != null && drag == null)
+            Text(
+                "Jump back to " + clock(back),
+                Modifier.clip(CircleShape)
+                    .background(Accent)
+                    .clickable {
+                        audio.seek(back)
+                        crumb = null
+                    }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                color = OnAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        else now.loop?.let { loop ->
             Label(
                 "A " + clock(loop.start) + "  ·  B " + (loop.end?.let { clock(it) } ?: "—"),
-                Modifier.clickable { nav.sheet = "Audio" },
+                Modifier.clickable { nav.sheet = "Speed" },
                 Accent,
             )
         }
@@ -377,14 +508,91 @@ fun SeekBar(t: Track) {
             )
         Label("−" + clock(now.duration - position))
     }
+    val current = chapters.lastOrNull { it.start <= position }
+    if (current != null) {
+        val nav = Nav.current
+        val number = chapters.indexOf(current) + 1
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(top = 4.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Show chapters") { nav.sheet = "Chapters" }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.size(18.dp), tint = Accent)
+            Text(
+                "Chapter $number of ${chapters.size} · ${current.title}",
+                Modifier.padding(start = 8.dp).weight(1f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (cues.isNotEmpty()) CueChips(cues)
 }
+
+/** Hot cue chips under the seek bar, apart from it so position updates skip them. */
+@Composable
+private fun CueChips(cues: List<HotCue>) {
+    val vm = VM.current
+    val audio = vm.audio
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        cues.forEachIndexed { i, cue ->
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(Raised)
+                    .combinedClickable(
+                        onClickLabel = "Jump to cue",
+                        onLongClickLabel = "Remove cue",
+                        onLongClick = { vm.removeCue(cue) },
+                    ) {
+                        audio.seek(cue.position)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(9.dp).background(Color(cue.color), CircleShape))
+                Text(
+                    "${i + 1}  " + clock(cue.position),
+                    Modifier.padding(start = 6.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A tap (not a drag) within 1.5 % of the bar from a chapter start snaps to it, so ticks act as
+ * targets. The reach is capped at 20 seconds, so long audiobooks stay precise.
+ */
+fun snapToChapter(target: Long, chapters: List<Chapter>, duration: Long): Long {
+    val reach = minOf(duration * 15 / 1000, 20_000L)
+    return chapters.minByOrNull { kotlin.math.abs(it.start - target) }
+        ?.start
+        ?.takeIf { kotlin.math.abs(it - target) <= reach } ?: target
+}
+
+/** Hot cue colors, used in order as cues are added. */
+val cueColors =
+    listOf(Color(0xffff5a5f), Color(0xffffb020), Color(0xff3ddc84), Color(0xff4fc3f7), Color(0xffd57bff))
 
 @Composable
 fun Controls(t: Track, motion: PlayerMotion) {
     val audio = VM.current.audio
     val nav = Nav.current
     val prefs = Pref.current
-    val now by audio.state.collectAsStateWithLifecycle()
+    val now = audio.state.collectAsStateWithLifecycle()
+    val playing by now.select { it.playing }
+    val shuffle by now.select { it.shuffle }
+    val repeat by now.select { it.repeat }
+    val sleeping by now.select { it.sleep != 0L }
     val back = prefs[Keys.back] ?: 15
     val forward = prefs[Keys.forward] ?: 30
     Row(
@@ -402,32 +610,32 @@ fun Controls(t: Track, motion: PlayerMotion) {
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
             )
-            Jump(back, false) { audio.seek(now.position - back * 1000L) }
+            Jump(back, false) { audio.seek(audio.state.value.position - back * 1000L) }
         } else {
-            Btn(Icons.Rounded.Shuffle, "Shuffle", if (now.shuffle) Accent else Dim) {
+            Btn(Icons.Rounded.Shuffle, "Shuffle", if (shuffle) Accent else Dim) {
                 audio.shuffle()
             }
             Transport(Icons.Rounded.SkipPrevious, "Previous") { audio.previous() }
         }
         Box(motion.playback) {
             Transport(
-                if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (now.playing) "Pause" else "Play",
+                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (playing) "Pause" else "Play",
                 true,
                 audio::toggle,
             )
         }
         if (t.podcast) {
-            Jump(forward, true) { audio.seek(now.position + forward * 1000L) }
-            Btn(Icons.Rounded.Bedtime, "Sleep timer", if (now.sleep != 0L) Accent else Dim) {
+            Jump(forward, true) { audio.seek(audio.state.value.position + forward * 1000L) }
+            Btn(Icons.Rounded.Bedtime, "Sleep timer", if (sleeping) Accent else Dim) {
                 nav.sheet = "Sleep timer"
             }
         } else {
             Transport(Icons.Rounded.SkipNext, "Next") { audio.next() }
             Btn(
-                if (now.repeat == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                if (repeat == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 "Repeat",
-                if (now.repeat > 0) Accent else Dim,
+                if (repeat > 0) Accent else Dim,
             ) {
                 audio.repeat()
             }
@@ -467,8 +675,10 @@ fun List<Line>.active(time: Long): Int {
 fun LyricsCard(t: Track) {
     val lines = lines(t)
     val nav = Nav.current
-    val now by VM.current.audio.state.collectAsStateWithLifecycle()
-    val index = lines.active(now.position - (DB.current.lyrics[t.id]?.offset ?: 0))
+    val now = VM.current.audio.state.collectAsStateWithLifecycle()
+    val offset by rememberUpdatedState(DB.current.lyrics[t.id]?.offset ?: 0)
+    // Recompose when the sung line changes, not on every position update.
+    val index by remember(lines) { derivedStateOf { lines.active(now.value.position - offset) } }
     Column(
         Modifier.fillMaxWidth()
             .clip(CardShape)
@@ -500,16 +710,18 @@ fun LyricsScreen(t: Track) {
     val vm = VM.current
     val lines = lines(t)
     val offset = DB.current.lyrics[t.id]?.offset ?: 0
-    val now by vm.audio.state.collectAsStateWithLifecycle()
-    val time = now.position - offset
-    val active = lines.active(time)
+    val now = vm.audio.state.collectAsStateWithLifecycle()
+    val playing by now.select { it.playing }
+    val shift by rememberUpdatedState(offset)
+    // Recompose the screen when the sung line changes, not on every position update.
+    val active by remember(lines) { derivedStateOf { lines.active(now.value.position - shift) } }
     val list = rememberLazyListState()
     val margin = LocalConfiguration.current.screenHeightDp / 4
     val prefs = Pref.current
     val font = prefs[Keys.lyricFont] ?: 30
     val center = prefs[Keys.lyricAlign] == "Center"
     val view = LocalView.current
-    val awake = prefs[Keys.keepAwake] == true && now.playing
+    val awake = prefs[Keys.keepAwake] == true && playing
     DisposableEffect(view, awake) {
         val original = view.keepScreenOn
         if (awake) view.keepScreenOn = true
@@ -518,10 +730,12 @@ fun LyricsScreen(t: Track) {
     var following by remember(t.id) { mutableStateOf(true) }
     val scrolling by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(scrolling) { if (scrolling) following = false }
-    val context = LocalContext.current
-    val tint = Tint.current
     var selecting by remember(t.id) { mutableStateOf(false) }
     val chosen = remember(t.id, lines) { mutableStateListOf<Int>() }
+    // The editor and card studio keep the track they opened with, even if the song changes.
+    var editing by remember { mutableStateOf<Track?>(null) }
+    var card by remember { mutableStateOf<Pair<Track, String>?>(null) }
+    val smooth = smoothPosition(now)
     BackHandler { if (selecting) selecting = false else nav.lyrics = false }
     LaunchedEffect(active, t.id, selecting, following) {
         if (!selecting && following && active >= 0) {
@@ -529,123 +743,162 @@ fun LyricsScreen(t: Track) {
             else list.scrollToItem(active)
         }
     }
-    Backdrop(t) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Top(
-                if (selecting) "Select lines" else "Lyrics",
-                { if (selecting) selecting = false else nav.lyrics = false },
-            ) {
-                if (selecting) {
-                    TextButton(
-                        enabled = chosen.isNotEmpty(),
-                        onClick = {
-                            val quote = chosen.sorted().joinToString("\n") { lines[it].text }
-                            vm.run { shareLyrics(context, t, quote, tint.toArgb()) }
-                        },
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(t) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                Top(
+                    if (selecting) "Select lines" else "Lyrics",
+                    { if (selecting) selecting = false else nav.lyrics = false },
+                ) {
+                    if (selecting) {
+                        TextButton(
+                            enabled = chosen.isNotEmpty(),
+                            onClick = {
+                                card = t to chosen.sorted().joinToString("\n") { lines[it].text }
+                            },
+                        ) {
+                            Text("Create card · " + chosen.size)
+                        }
+                    } else {
+                        Btn(Icons.Rounded.Edit, "Edit lyrics") { editing = t }
+                        if (lines.isNotEmpty())
+                            Btn(Icons.Rounded.Share, "Share lyric card") {
+                                chosen.clear()
+                                if (active >= 0) chosen.add(active)
+                                selecting = true
+                            }
+                    }
+                }
+                if (!selecting && lines.firstOrNull()?.time != null)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Share PNG · " + chosen.size)
+                        TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
+                        Text("${offset/1000f}s")
+                        TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
                     }
-                } else if (lines.isNotEmpty())
-                    Btn(Icons.Rounded.Share, "Share lyric card") {
-                        chosen.clear()
-                        if (active >= 0) chosen.add(active)
-                        selecting = true
+                if (!following && !selecting && active >= 0)
+                    FilledTonalButton(
+                        onClick = { following = true },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Follow")
                     }
-            }
-            if (!selecting && lines.firstOrNull()?.time != null)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { vm.shift(t, -500) }) { Text("−0.5s") }
-                    Text("${offset/1000f}s")
-                    TextButton(onClick = { vm.shift(t, 500) }) { Text("+0.5s") }
+                if (lines.isEmpty()) {
+                    Empty("No lyrics for this track.")
+                    FilledTonalButton(
+                        onClick = { editing = t },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Add lyrics")
+                    }
                 }
-            if (!following && !selecting && active >= 0)
-                FilledTonalButton(
-                    onClick = { following = true },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                LazyColumn(
+                    Modifier.weight(1f).fadingEdges(top = 56.dp, bottom = 120.dp),
+                    state = list,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
                 ) {
-                    Text("Follow")
-                }
-            if (lines.isEmpty()) Empty("No lyrics for this track.")
-            LazyColumn(
-                Modifier.weight(1f),
-                state = list,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = margin.dp),
-            ) {
-                itemsIndexed(lines) { i, line ->
-                    val focus = if (selecting) i in chosen else i == active
-                    val emphasis by
-                        animateFloatAsState(
-                            if (focus) 1f else 0f,
-                            spring(.78f, 230f),
-                            label = "Active lyric",
-                        )
-                    val color by
-                        animateColorAsState(
-                            if (selecting && focus) Accent
-                            else if (focus || (!selecting && line.time == null)) Ink
-                            else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
-                            label = "Line",
-                        )
-                    val text =
-                        if (!selecting && i == active && line.words.isNotEmpty())
-                            buildAnnotatedString {
-                                line.words.forEach {
-                                    withStyle(
-                                        SpanStyle(color = if (it.time <= time) Accent else Ink)
-                                    ) {
-                                        append(it.text)
-                                    }
-                                }
-                            }
-                        else AnnotatedString(line.text)
-                    Text(
-                        text,
-                        Modifier.fillMaxWidth()
-                            .graphicsLayer {
-                                transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
-                                scaleX = if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
-                                scaleY = scaleX
-                                translationY =
-                                    if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx() else 0f
-                            }
-                            .clip(CardShape)
-                            .background(
-                                if (selecting && focus) Accent.copy(.12f) else Color.Transparent
+                    itemsIndexed(lines) { i, line ->
+                        val focus = if (selecting) i in chosen else i == active
+                        val emphasis by
+                            animateFloatAsState(
+                                if (focus) 1f else 0f,
+                                spring(.78f, 230f),
+                                label = "Active lyric",
                             )
-                            .clickable(enabled = selecting || line.time != null) {
-                                if (selecting) {
-                                    if (!chosen.remove(i)) {
-                                        if (chosen.size < 8) chosen.add(i)
-                                        else vm.messages.tryEmit("Choose up to eight lines")
+                        val color by
+                            animateColorAsState(
+                                if (selecting && focus) Accent
+                                else if (focus || (!selecting && line.time == null)) Ink
+                                else Ink.copy(if (prefs[Keys.dimLyrics] == false) .86f else .44f),
+                                label = "Line",
+                            )
+                        // Karaoke: each word fills with the accent as it is sung. The text is
+                        // built inside LyricText, so only that recomposes every frame.
+                        val karaoke = !selecting && i == active && line.words.isNotEmpty()
+                        val end = lines.getOrNull(i + 1)?.time
+                        val ink = Ink
+                        val accent = Accent
+                        LyricText(
+                            {
+                                if (karaoke) {
+                                    val fill = Lrc.fill(line.words, smooth.value - offset, end)
+                                    buildAnnotatedString {
+                                        line.words.forEachIndexed { k, word ->
+                                            withStyle(SpanStyle(color = lerp(ink, accent, fill[k]))) {
+                                                append(word.text)
+                                            }
+                                        }
                                     }
-                                } else
-                                    line.time?.let {
-                                        following = true
-                                        vm.audio.seek((it + offset).coerceAtLeast(0))
-                                    }
-                            }
-                            .padding(vertical = 11.dp),
-                        fontSize = font.sp,
-                        textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                        lineHeight = (font + 9).sp,
-                        color = color,
-                        fontWeight = FontWeight.Bold,
-                    )
+                                } else AnnotatedString(line.text)
+                            },
+                            Modifier.fillMaxWidth()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(if (center) .5f else 0f, .5f)
+                                    scaleX =
+                                        if (prefs.motionEnabled()) .89f + .10f * emphasis else 1f
+                                    scaleY = scaleX
+                                    translationY =
+                                        if (prefs.motionEnabled()) (1 - emphasis) * 5.dp.toPx()
+                                        else 0f
+                                }
+                                .clip(CardShape)
+                                .background(
+                                    if (selecting && focus) Accent.copy(.12f) else Color.Transparent
+                                )
+                                .clickable(enabled = selecting || line.time != null) {
+                                    if (selecting) {
+                                        if (!chosen.remove(i)) {
+                                            if (chosen.size < 5) chosen.add(i)
+                                            else vm.messages.tryEmit("Choose up to five lines")
+                                        }
+                                    } else
+                                        line.time?.let {
+                                            following = true
+                                            vm.audio.seek((it + offset).coerceAtLeast(0))
+                                        }
+                                }
+                                .padding(vertical = 11.dp),
+                            font,
+                            center,
+                            color,
+                        )
+                    }
                 }
-            }
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Names(t.title, t.artist, Modifier.weight(1f))
-                Btn(
-                    if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    "Play or pause",
-                ) {
-                    vm.audio.toggle()
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Names(t.title, t.artist, Modifier.weight(1f))
+                    Btn(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        "Play or pause",
+                    ) {
+                        vm.audio.toggle()
+                    }
                 }
             }
         }
+        editing?.let { LyricsEditor(it) { editing = null } }
+        card?.let { (track, quote) -> CardStudio(track, quote) { card = null } }
     }
+}
+
+/** One lyric line. [text] is read here, so the karaoke fill recomposes only this Text. */
+@Composable
+private fun LyricText(
+    text: () -> AnnotatedString,
+    modifier: Modifier,
+    font: Int,
+    center: Boolean,
+    color: Color,
+) {
+    Text(
+        text(),
+        modifier,
+        fontSize = font.sp,
+        textAlign = if (center) TextAlign.Center else TextAlign.Start,
+        lineHeight = (font + 9).sp,
+        color = color,
+        fontWeight = FontWeight.Bold,
+    )
 }

@@ -37,20 +37,24 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 
 | When you want to… | Try this in Echo |
 | --- | --- |
-| **Hear something different** | Try the [Daily mix](GUIDE.md#mixes-and-local-radio) on Home, or make and save a mix of unplayed songs by genre and artist. |
+| **Hear something different** | Play the [Daily mix](GUIDE.md#mixes-and-local-radio) on Home and tune it by mood or folder, or try the **Smart mixes**: High-Energy, Late Night Chill and Forgotten Bangers, built from tempo and loudness that Echo measures on the phone. |
 | **Start with one song** | Long-press it and choose **Start local radio** for a queue drawn from the rest of your music. |
-| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. |
-| **Make it yours** | Search Settings for “vinyl” to preview a spinning record. Choose a background, customize gestures and decide which sections appear on Home. |
-| **Practice a chorus** | In Now Playing, tap the sliders icon and set A and B to repeat a section. |
-| **See your covers** | Echo reads embedded art and local thumbnails. [Grant folder access](GUIDE.md#cover-art) for sidecar images. |
-| **Share a lyric** | Select lines and send a PNG with the song title, artist and cover. |
-| **Revisit your month** | Open Echo Wrapped from Home for listening minutes, top artists and tracks. |
-| **Shape the sound** | Adjust ten EQ bands, choose a genre preset, or change speed and pitch independently. |
+| **Choose a player** | Open [Settings → Player → Now Playing layout](GUIDE.md#personalize-echo) for Turntable, Material 3 Expressive, Liquid Glass, Waveform scrubber or Classic. |
+| **Make it yours** | Pick one of four launcher icons under **Appearance → App icon**, choose a background, customize gestures and decide which sections appear on Home. |
+| **Sing along** | Lyrics with word timings fill in word by word. No lyrics yet? Tap **Add lyrics**, paste the words and tap along to sync each line. |
+| **Practice a chorus** | Long-press the seek bar to set a loop from A to B, or drop colored hot cues and tap one to jump back to it. |
+| **Skip around a podcast** | Open the chapter list of MP3, M4A and Opus episodes, and pick how hard **Skip silence** trims pauses. |
+| **Share a lyric** | Select up to five lines and make a card in one of four styles, then share it or save it to Pictures. |
+| **Look back** | Open Echo Wrapped from Home for listening hours, top tracks and artists, streaks and a calendar by month, year or all time. |
+| **Shape the sound** | Use ten EQ bands and saved presets, reverb, bass boost and a volume leveler, or one-tap looks like **Slowed + Reverb** and **Nightcore**. |
 | **Hear an album all the way through** | Keep the tracks gapless, then crossfade between albums for up to 12 seconds. |
-| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it, or adjust the sync in half-second steps. |
+| **Find that one verse** | Search embedded lyrics or matching `.lrc` files. Tap a timed line to jump to it. Sync fixes in half-second steps are written back to the `.lrc` file. |
 | **Catch up on a show** | Resume an episode from Home, see time left, and let Echo queue the next unplayed episode. |
-| **Fall asleep to a book** | Set a timer or stop at the end of the current file. The volume fades over the final ten seconds. |
-| **Tidy up your collection** | Fix tags, replace cover art, and bring your M3U or M3U8 playlists along. |
+| **Fall asleep to a book** | Set a timer or stop at the end of the current track. The volume fades over the last 20 seconds, and a shake adds ten minutes. |
+| **Drive** | Open **Drive mode** for big text and whole-screen gestures: swipe to skip, drag for volume, tap to pause. |
+| **Control it from anywhere** | Add the pill player, album card or turntable widget, or the Echo tile in Quick Settings. |
+| **Tidy up your collection** | Edit tags in MP3, FLAC, Ogg, Opus and M4A files, strip "(Official Video)" junk from downloads in one go, and clear out songs you always skip with **Skip Radar**. |
+| **Keep your history safe** | Back up playlists, play history, hot cues and settings to a JSON file, and merge it back on a new phone. |
 
 **Audio formats:** FLAC, MP3, M4A, AAC, Opus, Ogg Vorbis, WAV, ALAC
 
@@ -83,6 +87,53 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
     <td align="center">
       <img src="docs/media/screens/tags.png" width="240" alt="Tag editor with title, artist, album, track number, year and genre fields."><br>
       Tag editor
+    </td>
+  </tr>
+</table>
+
+### New in 1.4
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/media/screens/karaoke.png" width="240" alt="Lyrics screen with the word 'Every' lit in green while the rest of the line waits."><br>
+      Word-by-word lyrics
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/media/screens/smart-mixes.png" width="240" alt="Home with the Daily mix, High-Energy and Late Night Chill mixes and the Skip Radar card."><br>
+      Smart mixes
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/media/screens/audio-fx.png" width="240" alt="Audio FX sheet with the Slowed + Reverb look selected and reverb sliders."><br>
+      Audio FX
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/screens/stats.png" width="240" alt="Echo Wrapped for December 2026 with hours, plays, streaks and a calendar."><br>
+      Listening stats
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/chapters.png" width="240" alt="Chapter list for a podcast episode: Cold open, Paper maps, Listener mail and Outro."><br>
+      Podcast chapters
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/skip-radar.png" width="240" alt="Skip Radar card for a song skipped once, with Delete, Play and Keep buttons."><br>
+      Skip Radar
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/screens/card-studio.png" width="240" alt="Lyric card studio with the Retro vinyl style and a footer with the track and artist."><br>
+      Lyric cards
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/cleaner.png" width="240" alt="Tag cleaner listing 'Night Ferry [Official Audio]' becoming 'Night Ferry' with checkboxes."><br>
+      Tag cleaner
+    </td>
+    <td align="center">
+      <img src="docs/media/screens/drive.png" width="240" alt="Drive mode: a black screen with a large pause icon, the song title and gesture hints."><br>
+      Drive mode
     </td>
   </tr>
 </table>

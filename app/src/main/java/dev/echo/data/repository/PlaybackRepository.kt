@@ -28,6 +28,9 @@ interface PlaybackRepository {
 
     fun loop(action: LoopAction)
 
+    /** Loop between two points picked on the timeline; an end of null leaves B open. */
+    fun loopBetween(start: Long, end: Long?)
+
     fun queue(items: List<Track>, next: Boolean)
 
     fun move(a: Int, b: Int)

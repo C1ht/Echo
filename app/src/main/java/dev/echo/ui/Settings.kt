@@ -130,6 +130,11 @@ fun SettingsScreen() {
         }
     }
     BackHandler { back() }
+    var cleaner by remember { mutableStateOf(false) }
+    if (cleaner) {
+        CleanerScreen { cleaner = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
@@ -197,6 +202,10 @@ fun SettingsScreen() {
                                 vm.rule(rule.copy(mode = options.getValue(it)))
                             }
                         }
+                        Section("Tags")
+                        OutlinedButton(onClick = { cleaner = true }) {
+                            Text("Clean up YTDLnis tags")
+                        }
                     }
                     "Appearance" -> {
                         Section("Color mode")
@@ -236,6 +245,17 @@ fun SettingsScreen() {
                             }
                         }
 
+                        Section("Artwork")
+                        Toggle("Blurred letterbox for wide artwork", Keys.letterbox)
+                        Text(
+                            "Shows wide covers, such as video thumbnails, in full over a blurred fill instead of cropping them to a square.",
+                            color = Dim,
+                            fontSize = 14.sp,
+                        )
+
+                        Section("App icon")
+                        AppIconPicker()
+
                         Section("Motion")
                         Toggle("Reduce motion", Keys.reduceMotion)
                         Text(
@@ -247,7 +267,7 @@ fun SettingsScreen() {
                     "Player" -> {
                         Section("Now Playing layout")
                         Choices(
-                            listOf("Expressive", "Liquid Glass", "SoundCloud", "Classic"),
+                            listOf("Expressive", "Liquid Glass", "SoundCloud", "Turntable", "Classic"),
                             prefs.playerStyle(),
                         ) {
                             vm.set(Keys.style, it)
@@ -258,6 +278,7 @@ fun SettingsScreen() {
                                 "Expressive" -> "Rounded cover · animated wave"
                                 "Liquid Glass" -> "Always blurred · translucent controls"
                                 "SoundCloud" -> "Audio waveform · drag to seek"
+                                "Turntable" -> "Spinning record · tonearm lifts when paused"
                                 else -> "Classic Material 3 · straight seek bar"
                             },
                             Modifier.padding(top = 6.dp, bottom = 16.dp),
@@ -268,6 +289,7 @@ fun SettingsScreen() {
                         PlayerPreferences()
                     }
                     "Home & library" -> HomeSettings()
+                    "Drive mode & backup" -> DriveAndBackupSettings()
                     "Lyrics" -> LyricPreferences()
                     "Playback" -> {
                         Section("Audio")
@@ -315,8 +337,10 @@ fun EqualizerSheet() {
     val vm = VM.current
     val p = Pref.current
     val levels = p.levels()
+    val mine = p.userPresets()
     val selected = p[Keys.preset] ?: "Flat"
-    Chips(presets.keys.toList() + "Custom", selected) { vm.set(Keys.preset, it) }
+    var naming by remember { mutableStateOf(false) }
+    Chips(presets.keys.toList() + mine.keys.sorted() + "Custom", selected) { vm.set(Keys.preset, it) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         frequencies.forEachIndexed { index, f ->
             var v by remember(levels) { mutableFloatStateOf(levels[index].toFloat()) }
@@ -338,12 +362,58 @@ fun EqualizerSheet() {
                 Label("${v.roundToInt()} dB", Modifier.width(52.dp), Accent)
             }
         }
+        Row {
+            if (selected == "Custom")
+                TextButton(onClick = { naming = true }) { Text("Save as preset") }
+            if (selected in mine)
+                TextButton(
+                    onClick = {
+                        vm.set(Keys.bands, levels.joinToString(","))
+                        vm.set(Keys.userEq, p.withUserPreset(selected, null))
+                        vm.set(Keys.preset, "Custom")
+                    }
+                ) {
+                    Text("Delete “$selected”")
+                }
+        }
         Adjust("Preamp · dB", p[Keys.preamp]?.toInt() ?: 0, -12..12) {
             vm.set(Keys.preamp, it.toFloat())
         }
         Section("ReplayGain")
         Chips(listOf("Off", "Track", "Album"), p[Keys.gain] ?: "Off") { vm.set(Keys.gain, it) }
         Spacer(Modifier.height(24.dp))
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        val clean = name.trim()
+        val taken = clean in presets || clean == "Custom"
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save preset") },
+            text = {
+                OutlinedTextField(
+                    name,
+                    { name = it.take(24) },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    isError = taken,
+                    supportingText = { if (taken) Text("That name is a built-in preset") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = clean.isNotEmpty() && !taken,
+                    onClick = {
+                        vm.set(Keys.userEq, p.withUserPreset(clean, levels))
+                        vm.set(Keys.preset, clean)
+                        naming = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -354,11 +424,32 @@ fun TagScreen(t: Track) {
     var original by remember(t.id) { mutableStateOf<Map<String, String>?>(null) }
     var values by remember(t.id) { mutableStateOf(mapOf<String, String>()) }
     var busy by remember { mutableStateOf(false) }
-    var art by remember { mutableStateOf<Uri?>(null) }
+    var art by remember { mutableStateOf<Cover?>(null) }
     var error by remember { mutableStateOf("") }
     val context = LocalContext.current
     val uri = Uri.parse(t.uri)
-    val choose = rememberLauncherForActivityResult(GetContent()) { if (it != null) art = it }
+    val choose =
+        rememberLauncherForActivityResult(GetContent()) { picked ->
+            if (picked != null)
+                vm.run {
+                    try {
+                        art = vm.tags.cover(picked)
+                    } catch (e: Exception) {
+                        error = e.message ?: "Invalid image"
+                    }
+                }
+        }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(art) {
+        val jpeg = art?.jpeg
+        preview =
+            if (jpeg == null) null
+            else
+                withContext(Dispatchers.Default) {
+                    android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                        ?.asImageBitmap()
+                }
+    }
     LaunchedEffect(t.id) {
         runCatching { vm.tags.read(t) }
             .onSuccess {
@@ -401,8 +492,7 @@ fun TagScreen(t: Track) {
         }
     }
     BackHandler { if (!busy) nav.editor = null }
-    val supported =
-        t.path.substringAfterLast('.').lowercase() in listOf("mp3", "ogg", "oga", "opus", "flac")
+    val supported = writable(t.path)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
     ) {
@@ -432,11 +522,40 @@ fun TagScreen(t: Track) {
             Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (art == null) Art(t, Modifier.size(144.dp))
-            else coil.compose.AsyncImage(art, "New artwork", Modifier.size(144.dp))
+            val image = preview
+            if (image == null) Art(t, Modifier.size(144.dp))
+            else Image(image, "New artwork", Modifier.size(144.dp))
             if (supported)
-                TextButton(onClick = { choose.launch("image/*") }) { Text("Replace cover art") }
-            else Text("This format is read-only. Tag writing supports MP3, FLAC, Vorbis and Opus.")
+                Row {
+                    TextButton(enabled = !busy, onClick = { choose.launch("image/*") }) {
+                        Text("Replace cover art")
+                    }
+                    TextButton(
+                        enabled = original != null && !busy,
+                        onClick = {
+                            val changes =
+                                EditTags.cleanup(
+                                    values["TITLE"].orEmpty(),
+                                    values["ARTIST"].orEmpty(),
+                                )
+                            if (changes.isEmpty()) vm.messages.tryEmit("Nothing to clean up")
+                            values = values + changes
+                        },
+                    ) {
+                        Text("Clean up")
+                    }
+                }
+            else
+                Text(
+                    "This format is read-only. Tag writing supports MP3, FLAC, Vorbis, Opus " +
+                        "and M4A."
+                )
+            if (art != null)
+                Text(
+                    "Cover art is cropped to a square, up to 1200 px.",
+                    color = Dim,
+                    fontSize = 13.sp,
+                )
             if (t.sidecar != null)
                 Text("The .lrc file takes priority over embedded lyrics.", color = Dim)
             editableFields.forEach { (key, label) ->
@@ -492,6 +611,7 @@ fun Choices(options: List<String>, selected: String, set: (String) -> Unit) {
                                 "Expressive" -> "Material 3 Expressive"
                                 "Liquid Glass" -> "Liquid Glass"
                                 "SoundCloud" -> "Waveform scrubber"
+                                "Turntable" -> "Vinyl turntable"
                                 "Classic" -> "Classic"
                                 else -> value
                             },

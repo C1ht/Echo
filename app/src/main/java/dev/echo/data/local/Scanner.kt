@@ -78,7 +78,37 @@ constructor(
 ) {
     private val cr = context.contentResolver
     private val mutex = Mutex()
+    private val waiting = java.util.concurrent.atomic.AtomicBoolean()
     val status = MutableStateFlow(Scan())
+
+    /**
+     * Opens a cursor on [tree]'s root folder and its direct subfolders (at most [limit]) so the
+     * documents provider watches them, and reports changes to [observer]. Close the cursors to
+     * stop. Folders already indexed by MediaStore are also caught by the MediaStore observer.
+     */
+    fun watch(
+        tree: Uri,
+        observer: android.database.ContentObserver,
+        limit: Int = 24,
+    ): List<android.database.Cursor> {
+        val root = Docs.getTreeDocumentId(tree)
+        val columns = arrayOf(Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_MIME_TYPE)
+        val open = mutableListOf<android.database.Cursor>()
+        val folders = ArrayDeque(listOf(root))
+        while (folders.isNotEmpty() && open.size < limit) {
+            val id = folders.removeFirst()
+            val children = Docs.buildChildDocumentsUriUsingTree(tree, id)
+            val c =
+                runCatching { cr.query(children, columns, null, null, null) }.getOrNull()
+                    ?: continue
+            c.registerContentObserver(observer)
+            open += c
+            if (id == root)
+                while (c.moveToNext())
+                    if (c.getString(1) == Doc.MIME_TYPE_DIR) folders += c.getString(0)
+        }
+        return open
+    }
 
     private fun media(files: MutableMap<String, Source>) {
         val columns =
@@ -134,9 +164,29 @@ constructor(
         children.forEach { tree(root, it.first, it.second, files, visited) }
     }
 
-    suspend fun scan(force: String? = null) =
+    /**
+     * Rescans the library. A plain rescan asked for while another one already waits joins that
+     * one, so bursts of change notifications never stack up; the mutex keeps scans from
+     * overlapping. [force] re-reads one file's tags and always runs.
+     */
+    suspend fun scan(force: String? = null) {
+        if (force != null) return synchronize(force) {}
+        if (!waiting.compareAndSet(false, true)) return
+        var started = false
+        try {
+            synchronize(null) {
+                started = true
+                waiting.set(false)
+            }
+        } finally {
+            if (!started) waiting.set(false)
+        }
+    }
+
+    private suspend fun synchronize(force: String?, locked: () -> Unit) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                locked()
                 status.value = Scan(true)
                 try {
                     val rules = db.rules().first().sortedByDescending { it.path.length }
@@ -279,6 +329,10 @@ constructor(
                 else h.read(stream)
             }
         }
+        if (ext in listOf("M4A", "M4B"))
+            runCatching { cr.openInputStream(file.uri)?.use { Mp4Tags.read(it).tags["LYRICS"] } }
+                .getOrNull()
+                ?.let { h.tags["LYRICS"] = it }
         try {
             val read = runCatching { m.setDataSource(context, file.uri) }.isSuccess
             require(read || h.codec.isNotEmpty()) { "Unsupported file: $path" }

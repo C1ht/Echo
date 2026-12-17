@@ -30,6 +30,30 @@ val id3Names =
         "LYRICS" to "USLT",
     )
 
+val writableFormats = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b")
+
+fun writable(path: String) = path.substringAfterLast('.').lowercase() in writableFormats
+
+/**
+ * Center square of a [width] x [height] image, scaled to at most [max] pixels: left, top, side and
+ * output size. [sample] is the largest power of two that keeps the square at or above [max].
+ */
+data class SquareCrop(val left: Int, val top: Int, val side: Int, val size: Int) {
+    companion object {
+        fun of(width: Int, height: Int, max: Int = 1200): SquareCrop {
+            require(width > 0 && height > 0)
+            val side = minOf(width, height)
+            return SquareCrop((width - side) / 2, (height - side) / 2, side, minOf(side, max))
+        }
+
+        fun sample(width: Int, height: Int, max: Int = 1200): Int {
+            var n = 1
+            while (minOf(width, height) / (n * 2) >= max) n *= 2
+            return n
+        }
+    }
+}
+
 data class Cover(val jpeg: ByteArray, val width: Int, val height: Int) {
     fun picture() =
         ByteArrayOutputStream()
@@ -60,7 +84,9 @@ class TagWriter(private val changes: Map<String, String>, private val cover: Cov
             "ogg",
             "oga",
             "opus" -> ogg(src, output)
-            else -> error("Editing supports MP3, FLAC, Ogg Vorbis and Opus")
+            "m4a",
+            "m4b" -> Mp4Tags.rewrite(src, output, changes, cover)
+            else -> error("Editing supports MP3, FLAC, Ogg Vorbis, Opus and M4A")
         }
     }
 

@@ -44,6 +44,34 @@ object Keys {
     val dense = booleanPreferencesKey("dense")
     val fadeIn = intPreferencesKey("fadeInMs")
     val resumeBack = intPreferencesKey("resumeBack")
+    val letterbox = booleanPreferencesKey("letterbox")
+    val edgeSeek = booleanPreferencesKey("edgeSeek")
+    val appIcon = stringPreferencesKey("appIcon")
+    val userEq = stringPreferencesKey("userEq")
+    val bassBoost = intPreferencesKey("bassBoost")
+    val virtualizer = intPreferencesKey("virtualizer")
+    val loudness = intPreferencesKey("loudnessMb")
+    val leveler = booleanPreferencesKey("leveler")
+    val reverbMix = intPreferencesKey("reverbMix")
+    val reverbRoom = intPreferencesKey("reverbRoom")
+    val reverbDecay = intPreferencesKey("reverbDecay")
+    val fxPreset = stringPreferencesKey("fxPreset")
+    val shake = booleanPreferencesKey("shakeExtend")
+    val silenceLevel = stringPreferencesKey("silenceLevel")
+
+    // --- Lyrics studio keys (add below) ---
+    val cardTheme = stringPreferencesKey("cardTheme")
+    val cardFooter = booleanPreferencesKey("cardFooter")
+
+    // --- Tags & cleaner keys (add below) ---
+
+    // --- Library, watched folders & Skip Radar keys (add below) ---
+
+    // --- Smart mixes & stats keys (add below) ---
+    val dailyFolders = stringSetPreferencesKey("dailyFolders")
+    val dailyMoods = stringSetPreferencesKey("dailyMoods")
+
+    // --- Drive mode, widgets & backup keys (add below) ---
 
     val theme = stringPreferencesKey("theme")
     val style = stringPreferencesKey("playerStyle")
@@ -79,5 +107,10 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }
+    }
+
+    /** Applies several changes in one write, so collectors such as the effect rack react once. */
+    suspend fun edit(transform: (MutablePreferences) -> Unit) {
+        store.edit(transform)
     }
 }

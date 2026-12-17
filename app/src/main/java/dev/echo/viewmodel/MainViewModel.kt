@@ -20,6 +20,8 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
         stateIn(viewModelScope, SharingStarted.Eagerly, initial)
 
     val recap = library.recap
+    val history = library.history
+    val features = library.features.live(emptyList())
     val db = library.catalog.live(Catalog())
     val initialTab =
         viewModelScope.async {
@@ -59,8 +61,27 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun load(uri: Uri) = run { messages.emit(library.load(uri, db.value)) }
 
+    suspend fun peaks(track: Track) = library.peaks(track)
+
+    fun cues(track: Track) = library.cues(track)
+
+    suspend fun chapters(track: Track) = library.chapters(track)
+
+    fun addCue(track: Track, position: Long, color: Int) = run {
+        library.addCue(track, position, color)
+    }
+
+    fun removeCue(cue: HotCue) = run { library.removeCue(cue) }
+
     fun export(uri: Uri, list: List<Track>, relative: Boolean) = run {
         messages.emit(library.export(uri, list, relative))
+    }
+
+    fun backUp(uri: Uri) = run { messages.emit(library.backUp(uri)) }
+
+    fun restore(uri: Uri) = run {
+        messages.emit(library.restore(uri))
+        library.scan()
     }
 
     fun voiceSearch(query: String) = run {
@@ -84,13 +105,30 @@ constructor(private val library: Library, val audio: Listen, val tags: EditTags)
 
     fun refresh() = run { library.scan() }
 
+    // Skip Radar
+    val skips = library.skips
+
+    fun keep(track: Track) = run { library.keep(track) }
+
+    fun deleted(track: Track) = run { library.deleted(track) }
+
     fun rule(item: FolderRule, remove: Boolean = false) = run { library.rule(item, remove) }
 
     fun <T> set(key: Preferences.Key<T>, value: T) = run { library.set(key, value) }
 
     fun heart(track: Track) = run { library.favorite(track) }
 
-    fun shift(t: Track, delta: Long) = run { library.shift(t, delta) }
+    private val readOnlyLyrics = mutableSetOf<String>()
+
+    fun shift(t: Track, delta: Long) = run {
+        if (!library.shift(t, delta) && t.sidecar != null && readOnlyLyrics.add(t.id))
+            messages.emit("Can't write the .lrc file. Offset kept in Echo.")
+    }
+
+    /** Lyrics studio: false when no .lrc file could be written next to the audio. */
+    suspend fun saveLyrics(t: Track, text: String) = library.saveLyrics(t, text)
+
+    suspend fun storeLyrics(t: Track, text: String) = library.storeLyrics(t, text)
 
     fun save(name: String, items: List<Track>, list: Long? = null) = run {
         library.save(name, items, list)

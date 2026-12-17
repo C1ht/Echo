@@ -51,34 +51,53 @@ class WidgetAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters,
     ) {
-        withContext(Dispatchers.Main) {
-            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            val future = MediaController.Builder(context, token).buildAsync()
-            try {
-                val controller = future.await()
-                withTimeoutOrNull(3000) {
-                    context.dependencies().playback().state.first { it.id != null }
-                }
-                when (parameters[command]) {
-                    "previous" -> controller.seekToPreviousMediaItem()
-                    "next" -> controller.seekToNextMediaItem()
-                    else ->
-                        if (controller.isPlaying) controller.pause()
-                        else {
-                            if (
-                                controller.playbackState ==
-                                    androidx.media3.common.Player.STATE_ENDED
-                            )
-                                controller.seekToDefaultPosition(0)
-                            controller.prepare()
-                            controller.play()
-                        }
-                }
-            } finally {
-                MediaController.releaseFuture(future)
+        context.sendPlayback(parameters[command] ?: "toggle")
+    }
+}
+
+/** Sends "previous", "next" or a play/pause toggle to PlaybackService through a MediaController. */
+suspend fun Context.sendPlayback(action: String) {
+    val context = this
+    withContext(Dispatchers.Main) {
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        try {
+            val controller = future.await()
+            withTimeoutOrNull(3000) {
+                context.dependencies().playback().state.first { it.id != null }
             }
+            when (action) {
+                "previous" -> controller.seekToPreviousMediaItem()
+                "next" -> controller.seekToNextMediaItem()
+                else ->
+                    if (controller.isPlaying) controller.pause()
+                    else {
+                        if (controller.playbackState == androidx.media3.common.Player.STATE_ENDED)
+                            controller.seekToDefaultPosition(0)
+                        controller.prepare()
+                        controller.play()
+                    }
+            }
+        } finally {
+            MediaController.releaseFuture(future)
         }
     }
+}
+
+/** The current track, or the one saved in the last queue when the service is not running. */
+data class WidgetNow(val track: Track?, val playing: Boolean)
+
+suspend fun Context.widgetNow(): WidgetNow {
+    val dependencies = dependencies()
+    val state = dependencies.playback().state.value
+    val dao = dependencies.dao()
+    val key =
+        state.id
+            ?: dao.transport()?.let {
+                runCatching { JSONArray(it.queue).optString(it.index) }.getOrNull()
+            }
+    val track = key?.takeIf { it.isNotEmpty() }?.let { dao.get(it) }
+    return WidgetNow(track, dependencies.playback().service != null && state.playing)
 }
 
 class TurntableReceiver : GlanceAppWidgetReceiver() {
@@ -89,25 +108,22 @@ class TurntableWidget : EchoWidget(true)
 
 open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val dependencies = context.dependencies()
-        val state = dependencies.playback().state.value
-        val dao = dependencies.dao()
-        val key = state.id ?: dao.transport()?.let { JSONArray(it.queue).optString(it.index) }
-        val track = key?.let { dao.get(it) }
+        val (track, playing) = context.widgetNow()
         val art = track?.art?.bitmap(context, if (vinyl) 160 else 96)
-        val playing = dependencies.playback().service != null && state.playing
         val bitmap = if (vinyl) turntable(art, playing) else art
         provideContent {
             Row(
                 GlanceModifier.fillMaxSize()
+                    .cornerRadius(if (vinyl) 28.dp else 40.dp)
                     .background(Color(if (vinyl) 0xff241e2c else 0xff181818))
-                    .padding(10.dp),
+                    .padding(horizontal = if (vinyl) 10.dp else 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(
                     if (bitmap == null) ImageProvider(R.drawable.echo) else ImageProvider(bitmap),
                     "Open Echo",
                     GlanceModifier.size(if (vinyl) 76.dp else 54.dp)
+                        .cornerRadius(if (vinyl) 0.dp else 27.dp)
                         .clickable(actionStartActivity<MainActivity>()),
                     contentScale = ContentScale.Crop,
                 )
@@ -145,14 +161,15 @@ open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
         }
     }
 
-    @Composable
-    private fun Control(value: String, icon: Int) {
-        Image(
-            ImageProvider(icon),
-            value,
-            GlanceModifier.size(40.dp)
-                .clickable(actionRunCallback<WidgetAction>(actionParametersOf(command to value)))
-                .padding(6.dp),
-        )
-    }
+}
+
+@Composable
+internal fun Control(value: String, icon: Int, size: Int = 40) {
+    Image(
+        ImageProvider(icon),
+        value,
+        GlanceModifier.size(size.dp)
+            .clickable(actionRunCallback<WidgetAction>(actionParametersOf(command to value)))
+            .padding((size / 7).dp),
+    )
 }

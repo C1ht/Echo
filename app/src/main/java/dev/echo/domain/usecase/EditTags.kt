@@ -1,6 +1,7 @@
 package dev.echo.domain.usecase
 
 import android.net.Uri
+import dev.echo.data.local.Cover
 import dev.echo.data.local.Track
 import dev.echo.data.repository.TagRepository
 import javax.inject.Inject
@@ -8,11 +9,13 @@ import javax.inject.Inject
 class EditTags @Inject constructor(private val repo: TagRepository) {
     suspend fun read(t: Track) = repo.fields(t)
 
+    suspend fun cover(uri: Uri) = repo.cover(uri)
+
     suspend fun save(
         t: Track,
         original: Map<String, String>,
         values: Map<String, String>,
-        artwork: Uri?,
+        artwork: Cover?,
     ) {
         val changes = values.filter { (k, v) -> v != original[k] }
         for (k in listOf("TRACKNUMBER", "DISCNUMBER", "DATE")) changes[k]?.let {
@@ -21,5 +24,30 @@ class EditTags @Inject constructor(private val repo: TagRepository) {
             }
         }
         if (changes.isNotEmpty() || artwork != null) repo.save(t, changes, artwork)
+    }
+
+    /** Write only the given fields, as the batch cleaner does. */
+    suspend fun write(t: Track, changes: Map<String, String>) {
+        if (changes.isNotEmpty()) repo.save(t, changes, null)
+    }
+
+    companion object {
+        private fun known(artist: String) =
+            artist.takeUnless { it == "Unknown artist" || it == "<unknown>" }.orEmpty()
+
+        /**
+         * TITLE and ARTIST values the cleaner proposes, only for fields that change. "Unknown
+         * artist", which the library shows for a missing tag, counts as empty.
+         */
+        fun cleanup(title: String, artist: String): Map<String, String> {
+            val result = TagCleaner.clean(title, known(artist))
+            return buildMap {
+                if (result.title != title) put("TITLE", result.title)
+                if (result.artist.isNotBlank() && result.artist != artist)
+                    put("ARTIST", result.artist)
+            }
+        }
+
+        fun cleanup(t: Track) = cleanup(t.title, t.artist)
     }
 }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 
+const val SLEEP_FADE_MS = 20_000L
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService(), Player.Listener {
@@ -46,6 +48,55 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var section: SectionLoop? = null
     private var fadeStart: Long? = null
     private val wakeTicker = Channel<Unit>(Channel.CONFLATED)
+    private val shake = Shake()
+    private var shaking = false
+    private val sensors by lazy { getSystemService(android.hardware.SensorManager::class.java) }
+    private val shakeListener =
+        object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                // Count shakes only while audio plays, so a jolt in a pocket never resumes it.
+                if (
+                    shake.sample(e.values[0], e.values[1], e.values[2], SystemClock.elapsedRealtime()) &&
+                        player.isPlaying
+                )
+                    extendSleep()
+            }
+
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+
+    // Listen to the accelerometer only while a sleep timer runs and the option is on.
+    private fun watchShake() {
+        val want = deadline != 0L && prefs[Keys.shake] != false
+        if (want == shaking) return
+        shaking = want
+        val manager = sensors ?: return
+        if (want)
+            manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
+                manager.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            }
+        else manager.unregisterListener(shakeListener)
+    }
+
+    /** Shake while the timer runs: ten more minutes, confirmed with a short buzz. */
+    private fun extendSleep() {
+        val now = SystemClock.elapsedRealtime()
+        deadline =
+            when {
+                deadline > 0 -> maxOf(deadline, now) + 10 * 60_000L
+                deadline < 0 ->
+                    now + ((player.duration - player.currentPosition).coerceAtLeast(0) /
+                        player.playbackParameters.speed).toLong() + 10 * 60_000L
+                else -> return
+            }
+        player.pauseAtEndOfMediaItems = false
+        runCatching {
+            @Suppress("DEPRECATION")
+            val vibrator = getSystemService(android.os.Vibrator::class.java)
+            vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60), -1))
+        }
+        wakeTicker.trySend(Unit)
+    }
 
     fun loop(action: LoopAction) {
         if (player.currentMediaItem == null) return
@@ -59,6 +110,19 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         crossfade.cancel()
         val active = section
         if (action == LoopAction.END && active?.end != null) player.seekTo(active.start)
+        bridge.mutable.value = bridge.mutable.value.copy(loop = section)
+        wakeTicker.trySend(Unit)
+    }
+
+    fun loopBetween(start: Long, end: Long?) {
+        if (player.currentMediaItem == null) return
+        val a = start.coerceAtLeast(0)
+        section = end?.let { SectionLoop(minOf(a, it)).closeAt(maxOf(a, it)) } ?: SectionLoop(a)
+        crossfade.cancel()
+        val active = section
+        val pos = player.currentPosition
+        if (active?.end != null && (pos < active.start || pos >= active.end))
+            player.seekTo(active.start)
         bridge.mutable.value = bridge.mutable.value.copy(loop = section)
         wakeTicker.trySend(Unit)
     }
@@ -83,10 +147,35 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-    private fun buildPlayer(focus: Boolean) =
-        ExoPlayer.Builder(
+    private var silenceLevel = SilenceLevel.Normal
+
+    // The silence threshold is fixed when the audio sink is built, so each player gets the level
+    // in force at that moment and a change rebuilds the player (see rebuildPlayer).
+    private fun buildPlayer(focus: Boolean): ExoPlayer {
+        val level = silenceLevel
+        val renderers =
+            object : DefaultRenderersFactory(this) {
+                override fun buildAudioSink(
+                    context: android.content.Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ) =
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessorChain(
+                            androidx.media3.exoplayer.audio.DefaultAudioSink
+                                .DefaultAudioProcessorChain(
+                                    arrayOf(),
+                                    level.processor(),
+                                    androidx.media3.common.audio.SonicAudioProcessor(),
+                                )
+                        )
+                        .build()
+            }
+        return ExoPlayer.Builder(
                 this,
-                DefaultRenderersFactory(this)
+                renderers
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                     .setEnableDecoderFallback(true),
             )
@@ -94,6 +183,54 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+    }
+
+    /** Swap in a fresh player with the same queue, position and state (used for the sink). */
+    private fun rebuildPlayer() {
+        crossfade.cancel()
+        val old = player
+        val next = buildPlayer(false)
+        val items = List(old.mediaItemCount) { old.getMediaItemAt(it) }
+        if (items.isNotEmpty()) {
+            next.setMediaItems(items, old.currentMediaItemIndex, old.currentPosition.coerceAtLeast(0))
+            next.prepare()
+        }
+        // Keep the same shuffled order, so "up next" does not change under the listener.
+        val timeline = old.currentTimeline
+        if (old.shuffleModeEnabled && items.isNotEmpty() && timeline.windowCount == items.size) {
+            val order = mutableListOf<Int>()
+            var i = timeline.getFirstWindowIndex(true)
+            while (i != C.INDEX_UNSET && order.size < items.size) {
+                order += i
+                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+            }
+            if (order.size == items.size)
+                next.setShuffleOrder(
+                    androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                        order.toIntArray(),
+                        SystemClock.elapsedRealtime(),
+                    )
+                )
+        }
+        next.repeatMode = old.repeatMode
+        next.shuffleModeEnabled = old.shuffleModeEnabled
+        next.pauseAtEndOfMediaItems = old.pauseAtEndOfMediaItems
+        next.playbackParameters = old.playbackParameters
+        next.skipSilenceEnabled = old.skipSilenceEnabled
+        next.volume = old.volume
+        val resume = old.playWhenReady
+        old.removeListener(this)
+        rack.release()
+        player = next
+        session.setPlayer(next)
+        old.release()
+        next.setAudioAttributes(attributes, true)
+        // Listen only now, so loading the same queue does not count as a new play.
+        next.addListener(this)
+        next.playWhenReady = resume
+        configure()
+        wakeTicker.trySend(Unit)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -139,18 +276,21 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     }
                 },
             )
-        packageManager.getLaunchIntentForPackage(packageName)?.let {
-            builder.setSessionActivity(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    it,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
+        // Target the activity itself: the launcher alias can change while playback runs.
+        builder.setSessionActivity(
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, dev.echo.MainActivity::class.java)
+                    .setAction(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        }
+        )
         session = builder.build()
         bridge.service = this
+        repository.observe()
         scope.launch {
             bridge.state
                 .map { it.id to it.playing }
@@ -160,6 +300,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     runCatching {
                         dev.echo.widget.TurntableWidget().updateAll(this@PlaybackService)
                     }
+                    runCatching { dev.echo.widget.AlbumCardWidget().updateAll(this@PlaybackService) }
                 }
         }
         scope.launch {
@@ -171,6 +312,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 )
                     crossfade.cancel()
                 prefs = it
+                val level = SilenceLevel.of(it)
+                if (level != silenceLevel) {
+                    silenceLevel = level
+                    rebuildPlayer()
+                }
                 configure()
             }
         }
@@ -284,6 +430,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             player.pause()
             sleep(0)
         }
+        watchShake()
         val fade =
             fadeStart?.let { started ->
                 if (!player.isPlaying) return@let 0f
@@ -293,9 +440,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 if (progress >= 1f) fadeStart = null
                 progress
             } ?: 1f
-        val timer = (remaining / 10000f).coerceIn(0f, 1f) * fade
+        // The sleep timer fades out over its last 20 seconds.
+        val timer = (remaining / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f) * fade
         val t = current
-        val normal = rack.apply(player.audioSessionId, prefs, t) * timer
+        val normal = rack.apply(player, prefs, t) * timer
         val next = player.nextMediaItemIndex
         val target = if (next >= 0) catalog.index[player.getMediaItemAt(next).mediaId] else null
         if (
@@ -428,6 +576,26 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         reason: Int,
     ) {
         crossfade.cancel()
+        val skipped = oldPosition.mediaItem?.mediaId
+        if (
+            skipped != null &&
+                earlySkip(
+                    reason,
+                    skipped,
+                    newPosition.mediaItem?.mediaId,
+                    oldPosition.positionMs,
+                    catalog.index[skipped]?.podcast != false,
+                    player.playWhenReady,
+                )
+        ) {
+            val skip =
+                Skip(
+                    trackId = skipped,
+                    time = System.currentTimeMillis(),
+                    position = oldPosition.positionMs,
+                )
+            writes.trySend { db.addSkip(skip) }
+        }
         if (
             oldPosition.mediaItemIndex != newPosition.mediaItemIndex ||
                 oldPosition.mediaItem != newPosition.mediaItem
@@ -483,6 +651,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         writes.close()
         crossfade.cancel()
         rack.release()
+        if (shaking) sensors?.unregisterListener(shakeListener)
         player.removeListener(this)
         session.release()
         player.release()

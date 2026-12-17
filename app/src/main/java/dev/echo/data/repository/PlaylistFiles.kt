@@ -27,6 +27,18 @@ object M3u {
         return paths.singleOrNull { it.endsWith(suffix, true) }
     }
 
+    /** Reads UTF-8 text, or Windows-1252 for legacy .m3u files written by desktop players. */
+    fun decode(bytes: ByteArray): String =
+        try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (e: java.nio.charset.CharacterCodingException) {
+            String(bytes, charset("windows-1252"))
+        }
+
     fun line(path: String, base: File?): String {
         if (base == null || !File(path).isAbsolute) return path
         val local = File(path).relativeToOrNull(base)?.path ?: return path
@@ -60,16 +72,20 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
             val paths = db.index.keys
             var missing = 0
             val ids = mutableListOf<String>()
-            requireNotNull(cr.openInputStream(uri)).bufferedReader(Charsets.UTF_8).useLines { lines
-                ->
-                for (raw in lines) {
-                    val line = raw.trim().trimStart('\uFEFF')
-                    if (line.isEmpty() || line.startsWith('#')) continue
-                    val id = M3u.resolve(line, base, paths)
-                    if (id == null) missing++ else ids += id
-                }
+            val text = M3u.decode(requireNotNull(cr.openInputStream(uri)).use { it.readBytes() })
+            for (raw in text.lineSequence()) {
+                val line = raw.trim().trimStart('\uFEFF')
+                if (line.isEmpty() || line.startsWith('#')) continue
+                val id = M3u.resolve(line, base, paths)
+                if (id == null) missing++ else ids += id
             }
             require(ids.isNotEmpty()) { "No matching tracks. Scan the referenced folders first." }
+            val same =
+                db.playlists.any { list ->
+                    list.name == name &&
+                        db.entries.filter { it.playlistId == list.id }.map { it.trackId } == ids
+                }
+            if (same) return@withContext "Already imported as $name"
             dao.playlist(name, ids)
             "Imported ${ids.size} tracks · $missing unmatched"
         }

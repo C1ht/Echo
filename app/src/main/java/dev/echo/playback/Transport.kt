@@ -126,6 +126,10 @@ class Playback @Inject constructor(@ApplicationContext private val context: Cont
         service?.loop(action)
     }
 
+    override fun loopBetween(start: Long, end: Long?) {
+        service?.loopBetween(start, end)
+    }
+
     override fun sleep(minutes: Int) {
         service?.sleep(minutes)
     }

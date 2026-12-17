@@ -9,7 +9,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -63,10 +67,12 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
             expressive && !compact -> 60
             else -> 48
         }
+    // The main button is a squircle while paused and relaxes into a circle (or pill) while playing.
+    val playing = primary && label == "Pause"
     val radius by
         animateDpAsState(
-            if (expressive && primary && label == "Pause") 22.dp else 48.dp,
-            spring(.68f, 430f),
+            if (!primary) 48.dp else if (playing) 34.dp else 21.dp,
+            spring(dampingRatio = .65f, stiffness = 400f),
             label = "Play shape",
         )
     val shape = RoundedCornerShape(radius)
@@ -100,9 +106,86 @@ fun Transport(icon: ImageVector, label: String, primary: Boolean = false, onClic
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A point drawn on the timeline: a hot cue, or a chapter start when [chapter] is set. */
+data class Marker(val position: Long, val color: Color, val chapter: Boolean = false)
+
+/**
+ * The seek bar for every player style. Markers sit on top of it, and a long press reports the
+ * pressed position (the caller cancels the seek the slider would otherwise make on release).
+ */
 @Composable
 fun TimelineSlider(
+    track: Track,
+    playing: Boolean,
+    position: Long,
+    duration: Long,
+    drag: (Float) -> Unit,
+    finish: () -> Unit,
+    markers: List<Marker> = emptyList(),
+    hold: ((Long) -> Unit)? = null,
+    moved: (Boolean) -> Unit = {},
+) {
+    val limit = duration.coerceAtLeast(1)
+    Box(
+        Modifier.fillMaxWidth().pointerInput(hold, limit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // Runs before the slider sees the event, so the caller knows tap from drag on release.
+                moved(false)
+                val released =
+                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                moved(true)
+                                break
+                            }
+                        }
+                    }
+                val onHold = hold
+                if (released == null && onHold != null) {
+                    val inset = 2.5.dp.toPx()
+                    val fraction =
+                        ((down.position.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f)
+                    onHold((fraction * limit).toLong())
+                }
+            }
+        }
+    ) {
+        TimelineBody(track, playing, position, duration, drag, finish)
+        if (markers.isNotEmpty())
+            Canvas(Modifier.matchParentSize()) {
+                val inset = 2.5.dp.toPx()
+                val width = size.width - 2 * inset
+                markers.forEach { m ->
+                    val x = inset + width * (m.position.toFloat() / limit).coerceIn(0f, 1f)
+                    if (m.chapter) {
+                        drawLine(
+                            m.color,
+                            Offset(x, center.y - 9.dp.toPx()),
+                            Offset(x, center.y + 9.dp.toPx()),
+                            2.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                    } else {
+                        drawCircle(m.color, 4.5.dp.toPx(), Offset(x, 5.dp.toPx()))
+                        drawLine(
+                            m.color,
+                            Offset(x, 5.dp.toPx()),
+                            Offset(x, size.height - 5.dp.toPx()),
+                            1.5.dp.toPx(),
+                        )
+                    }
+                }
+            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimelineBody(
     track: Track,
     playing: Boolean,
     position: Long,
@@ -112,11 +195,12 @@ fun TimelineSlider(
 ) {
     val style = Pref.current.playerStyle()
     val context = LocalContext.current
+    val vm = VM.current
     val waveform = style == "SoundCloud"
     val wave = style == "Expressive" && Pref.current.motionEnabled()
     var peaks by remember(track.uri, track.stamp, waveform) { mutableStateOf<FloatArray?>(null) }
     LaunchedEffect(track.uri, track.stamp, waveform) {
-        if (waveform) peaks = Waveform.load(context, track)
+        if (waveform) peaks = vm.peaks(track)
     }
     val limit = duration.coerceAtLeast(1).toFloat()
     val progress = (position / limit).coerceIn(0f, 1f)
@@ -145,6 +229,8 @@ fun TimelineSlider(
             (if (Pref.current.themeName() == "Light") Color(0xffbf4400) else Color(0xffff884b))
         else Accent
     val quiet = Ink.copy(.28f)
+    // Reused across frames: the wave redraws at the display rate while playing.
+    val path = remember { Path() }
     Slider(
         position.toFloat(),
         drag,
@@ -186,7 +272,7 @@ fun TimelineSlider(
                             StrokeCap.Round,
                         )
                     if (x > gap) {
-                        val path = Path()
+                        path.rewind()
                         val a = amplitude.value * 4.dp.toPx()
                         val angle = phase?.value ?: 0f
                         val k = (2 * PI / 32.dp.toPx()).toFloat()

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -86,13 +87,8 @@ fun Home() {
     var sections by remember { mutableStateOf(emptyMap<String, List<Shelf>>()) }
     val p = Pref.current
     val date = java.time.LocalDate.now().toEpochDay()
-    var mix by remember { mutableStateOf(emptyList<Track>()) }
+    val mix = rememberDailyMix(date)
     LaunchedEffect(db, filter) { sections = withContext(Dispatchers.Default) { db.home(filter) } }
-    LaunchedEffect(db.tracks, date, p[Keys.hiddenHome]) {
-        mix =
-            if (p.homeVisible("Daily mix")) withContext(Dispatchers.Default) { db.tracks.mix(date) }
-            else emptyList()
-    }
     val scan by vm.scan.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
@@ -130,6 +126,8 @@ fun Home() {
                 }
             }
         if (mix.isNotEmpty() && filter != "Podcasts") item { DailyMix(mix) }
+        if (filter != "Podcasts") item { SmartMixes() }
+        if (filter != "Podcasts") item { SkipRadarCard() }
         if (
             db.tracks.isNotEmpty() &&
                 sections.values.any { it.isNotEmpty() } &&
@@ -180,7 +178,8 @@ fun Home() {
                     it.value.isNotEmpty()
             }
             .forEach { (name, list) ->
-                item {
+                // Every shelf section has the same layout, so scrolling reuses one for the next.
+                item(contentType = "Shelves") {
                     Title(name, Modifier.padding(start = 18.dp, top = 24.dp, bottom = 13.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -418,8 +417,10 @@ fun Search() {
             results
                 .groupBy { it.kind }
                 .forEach { (kind, list) ->
-                    item { Title(kind, Modifier.padding(16.dp), 19) }
-                    itemsIndexed(list) { i, s -> ShelfRow(s, i) { nav.open(s, vm) } }
+                    item(contentType = "Heading") { Title(kind, Modifier.padding(16.dp), 19) }
+                    itemsIndexed(list, contentType = { _, _ -> "Row" }) { i, s ->
+                        ShelfRow(s, i) { nav.open(s, vm) }
+                    }
                 }
         }
 }
@@ -456,6 +457,7 @@ fun LibraryScreen() {
     val sort = prefs[Keys.sort] ?: "Recently Added"
     val importer = rememberLauncherForActivityResult(OpenDocument()) { it?.let(vm::load) }
     val category = nav.category
+    if (category == SKIP_RADAR) return SkipRadarScreen { nav.category = "Playlists" }
     val path = nav.folder
     val folder = category == "Folders" && path.isNotBlank()
     fun up() {
@@ -481,6 +483,8 @@ fun LibraryScreen() {
             Btn(Icons.Rounded.FileOpen, "Import M3U or M3U8") { importer.launch(arrayOf("*/*")) }
         if (category == "Playlists")
             Btn(Icons.Rounded.Add, "New playlist") { nav.save = emptyList() }
+        if (folder) FolderOptions(path, rows)
+        else Btn(Icons.Rounded.Radar, SKIP_RADAR) { nav.category = SKIP_RADAR }
         Btn(Icons.Rounded.Settings, "Settings") { nav.settings = true }
     }
     Chips(
@@ -527,7 +531,11 @@ fun LibraryScreen() {
             if (category == "Playlists") "Tap + to create a playlist."
             else "No items here. Manage your folders in Settings."
         )
-    val singles = remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } }
+    // Read through State, so the row click lambdas stay the same when rows rebuild and rows
+    // whose shelf is unchanged can skip recomposition.
+    val singles by rememberUpdatedState(
+        remember(rows) { rows.filter { it.single }.mapNotNull { it.cover } }
+    )
     fun open(s: Shelf) {
         when {
             s.kind == "Folders" -> nav.folder = s.key
@@ -594,8 +602,10 @@ fun Detail(group: Shelf) {
             else group.items.mapNotNull { db.index[it.id] }
         }
     val shelf = remember(items, group) { group.copy(items = items) }
+    // Read through State, so the row click lambdas stay the same when the catalog re-emits.
+    val queue by rememberUpdatedState(items)
     LazyColumn {
-        item {
+        item(contentType = "Header") {
             Column(
                 Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Tint.current, Color.Transparent))),
@@ -614,8 +624,8 @@ fun Detail(group: Shelf) {
                 PlayButtons(items)
             }
         }
-        itemsIndexed(items) { i, t ->
-            ShelfRow(t.row(), i) { vm.play(items, i, explicit = group.kind == "Playlists") }
+        itemsIndexed(items, contentType = { _, _ -> "Row" }) { i, t ->
+            ShelfRow(t.row(), i) { vm.play(queue, i, explicit = group.kind == "Playlists") }
         }
     }
 }
