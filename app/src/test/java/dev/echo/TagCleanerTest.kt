@@ -179,6 +179,11 @@ class TagCleanerTest {
         assertEquals(UNKNOWN_ARTIST, guessed.albumArtist)
         val named = track("Song", UNKNOWN_ARTIST, "/m/Artist - Song.mp3")
         assertEquals("Artist", withGuessedArtist(named).artist)
+        val topic = withGuessedArtist(track("Song", "Artist - Topic", "/m/z.mp3"))
+        assertEquals("Artist", topic.artist)
+        assertEquals("Artist - Topic", topic.albumArtist)
+        // The cleaner reads stored tags, so it still writes the Topic fix to the file.
+        assertEquals(mapOf("ARTIST" to "Artist"), EditTags.cleanup("Song", "Artist - Topic"))
         val tagged = track("Other - Song", "Real", "/m/y.mp3")
         assertSame(tagged, withGuessedArtist(tagged))
         // The cleaner still writes ARTIST for a guessed artist, so the file keeps it.
