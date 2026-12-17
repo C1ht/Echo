@@ -38,7 +38,16 @@ constructor(
     val features = dao.features()
     val history = dao.history()
     val catalog =
-        combine(dao.tracks(), dao.lists(), dao.entries(), dao.progress(), dao.lyrics()) {
+        combine(
+                // Display only: tracks without an artist tag borrow one from "Artist - Title".
+                dao.tracks().map { list ->
+                    list.map { dev.echo.domain.usecase.withGuessedArtist(it) }
+                },
+                dao.lists(),
+                dao.entries(),
+                dao.progress(),
+                dao.lyrics(),
+            ) {
                 tracks,
                 lists,
                 entries,

@@ -1,5 +1,7 @@
 package dev.echo.domain.usecase
 
+import dev.echo.data.local.Track
+
 /**
  * Tidy titles and artists of videos saved with YTDLnis or similar tools. Only bracketed groups made
  * entirely of video words are removed, so "(feat. X)", "(Remix)" or "(Live)" stay.
@@ -65,6 +67,36 @@ object TagCleaner {
 
     private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
+    /** "Left - Right" split at the first spaced dash, or null. "Jay-Z" never splits. */
+    private fun halves(name: String): List<String>? =
+        separator.split(name, 2).takeIf { it.size == 2 && it.all(String::isNotBlank) }
+
+    // "01 - Intro", "CD 2 - Song": a number on the left is not an artist.
+    private val numbered = Regex("""^((track|cd|disc|disk|part|vol\.?|volume)\s*)?\d+$""", options)
+    // "Song - Live at Wembley", "Song - 2011 Remaster": the right side describes a version.
+    private val versioned =
+        Regex(
+            """\b(remaster(ed)?|live|remix|mix|edit|version|acoustic|demo|mono|stereo|""" +
+                """instrumental|bonus|extended|radio)\b""",
+            options,
+        )
+
+    private fun guess(name: String, expected: String?): String? {
+        val (left, right) = halves(title(name)) ?: return null
+        if (left.length > 60 || numbered.matches(left.trim())) return null
+        if (versioned.containsMatchIn(bracket.replace(right, ""))) return null
+        if (expected != null && squash(title(right)) != squash(title(expected))) return null
+        return artist(left).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * A display-only artist for a track without an artist tag: the left side of an "Artist -
+     * Title" title (spaced hyphen, en or em dash), or of the file name when its right side is the
+     * title. Null when neither looks like that; numbered and version suffixes don't count.
+     */
+    fun guessArtist(title: String, fileName: String): String? =
+        guess(title, null) ?: if (fileName != title) guess(fileName, title) else null
+
     /**
      * Clean [title] and [artist]. "Artist - Title" is split when the artist is empty, matches the
      * [uploader] channel, ends in " - Topic", or is the same name as the part before the dash.
@@ -72,10 +104,9 @@ object TagCleaner {
     fun clean(title: String, artist: String, uploader: String? = null): Result {
         val name = title(title)
         val current = artist.trim()
-        val parts = separator.split(name, 2)
+        val parts = halves(name) ?: emptyList()
         val split =
             parts.size == 2 &&
-                parts.all { it.isNotBlank() } &&
                 (current.isEmpty() ||
                     (uploader != null && current.equals(uploader.trim(), true)) ||
                     current.endsWith(" - Topic", true) ||
@@ -84,4 +115,17 @@ object TagCleaner {
         val song = quoted.matchEntire(parts[1].trim())?.groupValues?.get(1) ?: parts[1]
         return Result(title(song), artist(parts[0]))
     }
+}
+
+/** The artist the library shows for a track without an artist tag. */
+const val UNKNOWN_ARTIST = "Unknown artist"
+
+/**
+ * [t] with an artist guessed from an "Artist - Title" title or file name when it has none. For
+ * display and grouping only: the database keeps "Unknown artist" and no tag is written.
+ */
+fun withGuessedArtist(t: Track): Track {
+    if (t.artist != UNKNOWN_ARTIST) return t
+    val name = t.path.substringAfterLast('/').substringBeforeLast('.')
+    return TagCleaner.guessArtist(t.title, name)?.let { t.copy(artist = it) } ?: t
 }

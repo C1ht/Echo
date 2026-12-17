@@ -41,9 +41,12 @@ class EditTags @Inject constructor(private val repo: TagRepository) {
          */
         fun cleanup(title: String, artist: String): Map<String, String> {
             val result = TagCleaner.clean(title, known(artist))
+            // An "Artist - Title" split always writes ARTIST: the shown artist may only be a
+            // guess from that title, and the file must not lose it along with the dash.
+            val split = result.title != TagCleaner.title(title)
             return buildMap {
                 if (result.title != title) put("TITLE", result.title)
-                if (result.artist.isNotBlank() && result.artist != artist)
+                if (result.artist.isNotBlank() && (result.artist != artist || split))
                     put("ARTIST", result.artist)
             }
         }

@@ -16,7 +16,11 @@ import kotlinx.coroutines.sync.*
 @Singleton
 class TagRepository
 @Inject
-constructor(@ApplicationContext private val context: Context, private val scanner: Scanner) {
+constructor(
+    @ApplicationContext private val context: Context,
+    private val scanner: Scanner,
+    private val dao: LibraryDao,
+) {
     private val cr = context.contentResolver
     private val lock = Mutex()
 
@@ -31,12 +35,14 @@ constructor(@ApplicationContext private val context: Context, private val scanne
                         .getOrNull()
                         .orEmpty()
                 else Headers().apply { open(uri).use(::read) }.embedded(t.hz)
+            // The catalog may show a guessed artist; the editor shows what the library stored.
+            val artist = dao.get(t.id)?.artist ?: t.artist
             fun Int.field() = if (this == 0) "" else toString()
             editableFields.keys
                 .zip(
                     listOf(
                         t.title,
-                        t.artist,
+                        artist,
                         t.album,
                         t.albumArtist,
                         t.number.field(),
