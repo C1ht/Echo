@@ -130,7 +130,12 @@ fun LyricsEditor(t: Track, close: () -> Unit) {
     val playing by now.select { it.playing }
     val list = rememberLazyListState()
 
-    fun lrc() = Lrc.build(times.zip(lines))
+    // Enhanced LRC word timings ride along with their line while its text is unchanged.
+    fun lrc() =
+        Lrc.buildWithWords(
+            times.zip(lines),
+            lines.mapIndexed { i, line -> existing.getOrNull(i)?.takeIf { it.text == line } },
+        )
     val complete = times.all { it != null } || times.all { it == null }
 
     var consent by remember { mutableStateOf<IntentSender?>(null) }
