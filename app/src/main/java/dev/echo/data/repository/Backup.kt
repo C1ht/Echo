@@ -18,7 +18,8 @@ object BackupFormat {
 
     /**
      * Preferences tied to this device, so restore skips them: the launcher alias, and the folder
-     * whitelist, which would hide the whole library because folder rules are not backed up.
+     * whitelist, which would hide the whole library unless folder rules that include something
+     * come with it. Restore passes "whitelist" in `allow` only then.
      */
     val deviceOnly = setOf("appIcon", "whitelist")
 
@@ -42,12 +43,13 @@ object BackupFormat {
     }
 
     /** Writes every stored preference into [target], keeping each value's original type. */
-    fun apply(rows: JSONArray?, target: MutablePreferences): Int {
+    fun apply(rows: JSONArray?, target: MutablePreferences, allow: Set<String> = emptySet()): Int {
         var count = 0
         for (i in 0 until (rows?.length() ?: 0)) {
             val row = rows!!.optJSONObject(i) ?: continue
             val name = row.optString("key")
-            if (name.isEmpty() || name in deviceOnly || !row.has("value")) continue
+            if (name.isEmpty() || (name in deviceOnly && name !in allow) || !row.has("value"))
+                continue
             when (row.optString("type")) {
                 "boolean" -> target[booleanPreferencesKey(name)] = row.getBoolean("value")
                 "int" -> target[intPreferencesKey(name)] = row.getInt("value")
@@ -72,6 +74,7 @@ object BackupFormat {
 data class BackupReport(
     val restored: Map<String, Int>,
     val skipped: Map<String, Int>,
+    val notes: List<String> = emptyList(),
 ) {
     val message: String
         get() {
@@ -79,7 +82,8 @@ data class BackupReport(
                 restored.filterValues { it > 0 }.entries.joinToString { "${it.value} ${it.key}" }
             val missed = skipped.values.sum()
             return (if (done.isEmpty()) "Nothing new to restore" else "Restored $done") +
-                if (missed > 0) " · Skipped $missed already present or not in library" else ""
+                (if (missed > 0) " · Skipped $missed already present or not in library" else "") +
+                notes.joinToString("") { " · $it" }
         }
 }
 
@@ -94,13 +98,21 @@ class BackupEngine(private val dao: LibraryDao) {
         val progress = dao.allProgress()
         val cues = dao.allCues()
         val offsets = dao.lyricOffsets().filter { it.offset != 0L }
+        val rules = dao.allRules()
+        val transport = dao.transport()
+        val queue =
+            transport
+                ?.let { runCatching { JSONArray(it.queue) }.getOrNull() }
+                ?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                .orEmpty()
         val used =
             entries.values.flatten().map { it.trackId }.toHashSet() +
                 history.map { it.trackId } +
                 listening.map { it.trackId } +
                 progress.map { it.id } +
                 cues.map { it.trackId } +
-                offsets.map { it.id }
+                offsets.map { it.id } +
+                queue
         fun <T> array(items: List<T>, row: (T) -> JSONObject) =
             JSONArray().apply { items.forEach { put(row(it)) } }
         return JSONObject()
@@ -163,15 +175,37 @@ class BackupEngine(private val dao: LibraryDao) {
                 "lyricOffsets",
                 array(offsets) { JSONObject().put("track", it.id).put("offset", it.offset) },
             )
+            .put(
+                "folderRules",
+                array(rules) {
+                    JSONObject()
+                        .put("path", it.path)
+                        .put("tree", it.tree ?: JSONObject.NULL)
+                        .put("mode", it.mode.name)
+                },
+            )
+            .apply {
+                if (transport != null && queue.isNotEmpty())
+                    put(
+                        "queue",
+                        JSONObject()
+                            .put("tracks", JSONArray(queue))
+                            .put("index", transport.index)
+                            .put("position", transport.position),
+                    )
+            }
             .put("preferences", BackupFormat.preferences(prefs))
     }
 
     /**
      * Merges [json] into the library. Tracks match by id, then by file path. Rows already present
-     * are left alone, so restoring the same file twice changes nothing.
+     * are left alone, so restoring the same file twice changes nothing. Folder rules merge by path;
+     * [hasAccess] says whether a rule's SAF tree URI is still granted on this device. The saved
+     * queue is restored only into an empty queue.
      */
     suspend fun restore(
         json: JSONObject,
+        hasAccess: (String) -> Boolean = { true },
         editPreferences: suspend ((MutablePreferences) -> Unit) -> Unit,
     ): BackupReport {
         require(json.optString("format") == BackupFormat.NAME) { "Not an Echo backup" }
@@ -187,6 +221,8 @@ class BackupEngine(private val dao: LibraryDao) {
         fun rows(name: String) =
             json.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }
                 ?: emptyList()
+        val notes = mutableListOf<String>()
+        var whitelist = false
 
         dao.atomically {
             val local = dao.backupTracks().associateBy { it.id }
@@ -323,12 +359,67 @@ class BackupEngine(private val dao: LibraryDao) {
             }
                 done("lyric offsets")
             }
+
+            val rules = dao.allRules().associateBy { it.path }.toMutableMap()
+            var locked = 0
+            for (row in rows("folderRules")) {
+                val path = row.optString("path")
+                val mode = runCatching { Mode.valueOf(row.optString("mode")) }.getOrNull()
+                val tree = row.optString("tree").takeIf { it.isNotEmpty() && !row.isNull("tree") }
+                if (path.isEmpty() || mode == null || path in rules) {
+                    skip("folder rules")
+                    continue
+                }
+                val rule = FolderRule(path, tree, mode)
+                dao.save(rule)
+                rules[path] = rule
+                if (tree != null && mode != Mode.EXCLUDE && !hasAccess(tree)) locked++
+                done("folder rules")
+            }
+            if (locked > 0)
+                notes +=
+                    if (locked == 1) "1 folder needs access again"
+                    else "$locked folders need access again"
+            // "Only include selected folders" with nothing readable selected would hide the
+            // whole library, so it comes back only with an included folder that can be scanned.
+            whitelist =
+                rows("folderRules").isNotEmpty() &&
+                    rules.values.any { r ->
+                        r.mode != Mode.EXCLUDE && (r.tree == null || hasAccess(r.tree))
+                    }
+
+            json.optJSONObject("queue")?.let { saved ->
+                val current =
+                    dao.transport()?.queue?.let { runCatching { JSONArray(it) }.getOrNull() }
+                val source = saved.optJSONArray("tracks") ?: JSONArray()
+                if (current != null && current.length() > 0) {
+                    if (source.length() > 0) skip("queue")
+                    return@let
+                }
+                val ids = (0 until source.length()).map { resolve(source.optString(it)) }
+                val kept = ids.filterNotNull()
+                if (kept.isEmpty()) {
+                    if (source.length() > 0) skip("queue")
+                    return@let
+                }
+                val index = saved.optInt("index").coerceIn(0, ids.lastIndex)
+                // Point at the same track when it was matched, else at the next one that was.
+                val at = ids.take(index).count { it != null }.coerceAtMost(kept.lastIndex)
+                val position = if (ids[index] != null) saved.optLong("position") else 0L
+                dao.save(
+                    Transport(queue = JSONArray(kept).toString(), index = at, position = position)
+                )
+                restored.merge("queued tracks", kept.size, Int::plus)
+            }
         }
 
         var settings = 0
-        editPreferences { settings = BackupFormat.apply(json.optJSONArray("preferences"), it) }
+        val allow = if (whitelist) setOf("whitelist") else emptySet()
+        editPreferences {
+            settings = BackupFormat.apply(json.optJSONArray("preferences"), it, allow)
+        }
         restored["settings"] = settings
-        return BackupReport(restored, skipped.filterValues { it > 0 })
+        return BackupReport(restored, skipped.filterValues { it > 0 }, notes)
     }
 }
 
@@ -365,6 +456,11 @@ constructor(
                     .use { it.readText() }
             val json = runCatching { JSONObject(text) }.getOrNull()
             requireNotNull(json) { "Not an Echo backup" }
-            engine.restore(json) { change -> settings.edit(change) }.message
+            val granted =
+                context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission }
+                    .map { it.uri.toString() }
+                    .toSet()
+            engine.restore(json, { it in granted }) { change -> settings.edit(change) }.message
         }
 }

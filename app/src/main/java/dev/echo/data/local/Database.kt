@@ -360,6 +360,9 @@ abstract class LibraryDao {
 
     @Query("SELECT id, offset FROM Lyrics") abstract suspend fun lyricOffsets(): List<LyricOffset>
 
+    @Query("SELECT * FROM FolderRule ORDER BY path")
+    abstract suspend fun allRules(): List<FolderRule>
+
     @Query("UPDATE Lyrics SET offset=:offset WHERE id=:id")
     abstract suspend fun restoreOffset(id: String, offset: Long): Int
 }

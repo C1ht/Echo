@@ -310,24 +310,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 catalog = it
                 if (!restored && it.tracks.isNotEmpty()) {
                     restored = true
-                    val saved = db.transport()
-                    if (saved != null && player.mediaItemCount == 0) {
-                        val array = JSONArray(saved.queue)
-                        val ids = List(array.length()) { i -> array.getString(i) }
-                        val items = ids.mapNotNull(it.index::get)
-                        if (items.isNotEmpty()) {
-                            val i =
-                                ids.take(saved.index)
-                                    .count(it.index::containsKey)
-                                    .coerceAtMost(items.lastIndex)
-                            player.setMediaItems(
-                                items.map(Track::item),
-                                i,
-                                if (items[i].id == ids.getOrNull(saved.index)) saved.position else 0,
-                            )
-                            player.prepare()
-                        }
-                    }
+                    resume(it)
                 }
             }
         }
@@ -503,6 +486,33 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         }
         measuredAt = now
         measured = if (player.isPlaying) player.currentMediaItem?.mediaId else null
+    }
+
+    /** Loads the saved queue into an empty player, as at startup or after a backup restore. */
+    private suspend fun resume(catalog: Catalog) {
+        val saved = db.transport()
+        if (saved != null && player.mediaItemCount == 0) {
+            val array = JSONArray(saved.queue)
+            val ids = List(array.length()) { i -> array.getString(i) }
+            val items = ids.mapNotNull(catalog.index::get)
+            if (items.isNotEmpty()) {
+                val i =
+                    ids.take(saved.index)
+                        .count(catalog.index::containsKey)
+                        .coerceAtMost(items.lastIndex)
+                player.setMediaItems(
+                    items.map(Track::item),
+                    i,
+                    if (items[i].id == ids.getOrNull(saved.index)) saved.position else 0,
+                )
+                player.prepare()
+            }
+        }
+    }
+
+    /** A backup restore may have saved a queue; load it now if nothing is queued. */
+    internal fun resumeSaved() {
+        scope.launch { resume(repository.catalog.first()) }
     }
 
     private fun store() {

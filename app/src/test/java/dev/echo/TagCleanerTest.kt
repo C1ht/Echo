@@ -1,7 +1,10 @@
 package dev.echo
 
+import dev.echo.data.local.Track
 import dev.echo.domain.usecase.EditTags
 import dev.echo.domain.usecase.TagCleaner
+import dev.echo.domain.usecase.UNKNOWN_ARTIST
+import dev.echo.domain.usecase.withGuessedArtist
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -141,5 +144,43 @@ class TagCleanerTest {
         assertEquals(mapOf("TITLE" to "Song"), EditTags.cleanup("Song [HD]", "Unknown artist"))
         assertEquals(mapOf("ARTIST" to "Band"), EditTags.cleanup("Song", "Band - Topic"))
         assertEquals(emptyMap<String, String>(), EditTags.cleanup("Song (Live)", "Band"))
+    }
+
+    @Test
+    fun guessesArtistsFromSpacedDashes() {
+        assertEquals("Artist", TagCleaner.guessArtist("Artist - Song", "x"))
+        assertEquals("Artist", TagCleaner.guessArtist("Artist – Song", "x"))
+        assertEquals("Artist", TagCleaner.guessArtist("Artist — Song (Official Video)", "x"))
+        assertEquals("Band", TagCleaner.guessArtist("Band - Topic - Song", "x"))
+        // The file name counts only when its right side is the title.
+        assertEquals("Artist", TagCleaner.guessArtist("Song", "Artist - Song [HD]"))
+        assertNull(TagCleaner.guessArtist("Song", "Artist - Other"))
+        // Conservative: unspaced hyphens, track numbers and version suffixes are not artists.
+        assertNull(TagCleaner.guessArtist("Jay-Z Song", "Jay-Z Song"))
+        assertNull(TagCleaner.guessArtist("01 - Intro", "01 - Intro"))
+        assertNull(TagCleaner.guessArtist("Track 3 - Intro", "x"))
+        assertNull(TagCleaner.guessArtist("Song - Remastered 2011", "x"))
+        assertNull(TagCleaner.guessArtist("Song - Live at Wembley", "x"))
+        assertNull(TagCleaner.guessArtist("- Song", "- Song"))
+        assertNull(TagCleaner.guessArtist("Song", "Song"))
+    }
+
+    @Test
+    fun guessedArtistsAreDisplayOnly() {
+        fun track(title: String, artist: String, path: String) =
+            Track(
+                path, "file://$path", path, "/m", title, artist, "Album", artist, "album", 0, 0,
+                0, "", 1000, 0, "", "MP3", 320, 44100, 16, null, null, false, null, null,
+            )
+        val guessed = withGuessedArtist(track("Artist - Song", UNKNOWN_ARTIST, "/m/x.mp3"))
+        assertEquals("Artist", guessed.artist)
+        // Album grouping stays as scanned.
+        assertEquals(UNKNOWN_ARTIST, guessed.albumArtist)
+        val named = track("Song", UNKNOWN_ARTIST, "/m/Artist - Song.mp3")
+        assertEquals("Artist", withGuessedArtist(named).artist)
+        val tagged = track("Other - Song", "Real", "/m/y.mp3")
+        assertSame(tagged, withGuessedArtist(tagged))
+        // The cleaner still writes ARTIST for a guessed artist, so the file keeps it.
+        assertEquals(mapOf("TITLE" to "Song", "ARTIST" to "Artist"), EditTags.cleanup(guessed))
     }
 }

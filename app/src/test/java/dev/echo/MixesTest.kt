@@ -51,6 +51,33 @@ class MixesTest {
     }
 
     @Test
+    fun failedRowsRetryAfterAnUpdateOrAWeek() {
+        val full = "1797458978-857327:null:null:null:null"
+        val failed = failedStamp(full, 5, now)
+        assertEquals("1797458978-857327", audioStamp(failed))
+        // A stamp without the scanner's ":" parts still keeps its marker out of the audio part.
+        assertEquals("s-a", audioStamp(failedStamp("s-a", 5, now)))
+        val row = features("a", 0f, 0f, failed)
+        assertFalse(needsAnalysis(full, row, 5, now))
+        assertFalse(needsAnalysis(full, row, 5, now + 6 * day))
+        assertTrue(needsAnalysis(full, row, 5, now + 7 * day))
+        assertTrue(needsAnalysis(full, row, 6, now + 1))
+        assertTrue(needsAnalysis("1797459999-857400:null:null:null:null", row, 5, now))
+        // Lyrics edits leave a failed row alone, like an analyzed one.
+        assertFalse(needsAnalysis("1797458978-857327:1:null:null:/a.lrc", row, 5, now))
+        // Unmarked 0/0 rows come from before failures were marked: retry them once.
+        assertTrue(needsAnalysis(full, features("a", 0f, 0f, full), 5, now))
+        assertFalse(needsAnalysis(full, features("a", 120f, .5f, full), 5, now))
+        assertTrue(needsAnalysis(full, null, 5, now))
+        // Failed rows still count as analyzed, so progress finishes.
+        val tracks = listOf(track("a").copy(stamp = full), track("b"))
+        val rows = listOf(row, features("b", 120f, .5f)).current(tracks)
+        assertEquals(setOf("a", "b"), rows.keys)
+        assertNull(analysisProgress(tracks, rows))
+        assertNull(mood(rows.getValue("a")))
+    }
+
+    @Test
     fun tempoMixesUseBpmAndEnergy() {
         val tracks = (0 until 10).map { track("t$it") }
         val rows =
