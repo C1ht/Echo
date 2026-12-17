@@ -64,14 +64,14 @@ class AlbumCardWidget : GlanceAppWidget() {
                 )
                 if (track != null)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Control("previous", android.R.drawable.ic_media_previous, 44)
+                        Control("previous", R.drawable.ic_widget_previous, 44)
                         Control(
                             if (playing) "pause" else "play",
-                            if (playing) android.R.drawable.ic_media_pause
-                            else android.R.drawable.ic_media_play,
+                            if (playing) R.drawable.ic_widget_pause
+                            else R.drawable.ic_widget_play,
                             52,
                         )
-                        Control("next", android.R.drawable.ic_media_next, 44)
+                        Control("next", R.drawable.ic_widget_next, 44)
                     }
             }
         }

@@ -23,6 +23,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import dev.echo.data.local.*
+import dev.echo.ui.icons.Close
+import dev.echo.ui.icons.Favorite
+import dev.echo.ui.icons.Pause
+import dev.echo.ui.icons.PlayArrow
 import kotlin.math.*
 import kotlinx.coroutines.delay
 

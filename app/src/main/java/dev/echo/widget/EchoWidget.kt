@@ -156,13 +156,13 @@ open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
                     )
                 }
                 if (track != null) {
-                    Control("previous", android.R.drawable.ic_media_previous)
+                    Control("previous", R.drawable.ic_widget_previous)
                     Control(
                         if (playing) "pause" else "play",
-                        if (playing) android.R.drawable.ic_media_pause
-                        else android.R.drawable.ic_media_play,
+                        if (playing) R.drawable.ic_widget_pause
+                        else R.drawable.ic_widget_play,
                     )
-                    Control("next", android.R.drawable.ic_media_next)
+                    Control("next", R.drawable.ic_widget_next)
                 }
             }
         }

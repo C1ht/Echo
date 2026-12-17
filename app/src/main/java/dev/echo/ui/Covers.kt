@@ -25,6 +25,18 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.echo.data.local.*
 import dev.echo.domain.usecase.Shelf
+import dev.echo.ui.icons.Album
+import dev.echo.ui.icons.AutoAwesome
+import dev.echo.ui.icons.Favorite
+import dev.echo.ui.icons.Folder
+import dev.echo.ui.icons.GraphicEq
+import dev.echo.ui.icons.Headphones
+import dev.echo.ui.icons.LibraryMusic
+import dev.echo.ui.icons.LocalFireDepartment
+import dev.echo.ui.icons.MusicNote
+import dev.echo.ui.icons.Person
+import dev.echo.ui.icons.Podcasts
+import dev.echo.ui.icons.Shuffle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
