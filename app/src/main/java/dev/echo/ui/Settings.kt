@@ -85,6 +85,29 @@ fun Adjust(label: String, value: Int, range: IntRange, step: Int = 1, change: (I
     }
 }
 
+/**
+ * Keeps access to a folder picked with OpenDocumentTree across restarts: read-write when the
+ * provider allows it, otherwise read-only. Returns false, with a message, when it gives neither.
+ */
+fun takeFolder(
+    context: android.content.Context,
+    vm: dev.echo.viewmodel.MainViewModel,
+    uri: Uri,
+): Boolean {
+    val cr = context.contentResolver
+    return runCatching {
+            cr.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        .recoverCatching {
+            cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        .onFailure { vm.messages.tryEmit("This provider did not grant persistent access.") }
+        .isSuccess
+}
+
 @Composable
 fun Section(title: String) {
     Title(title, Modifier.padding(top = 22.dp, bottom = 12.dp), 21)
@@ -101,23 +124,7 @@ fun SettingsScreen() {
     var accent by remember { mutableStateOf(prefs[Keys.accent].orEmpty()) }
     val picker =
         rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
-            if (uri != null) {
-                val cr = context.contentResolver
-                runCatching {
-                        cr.takePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        )
-                    }
-                    .recoverCatching {
-                        cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    .onSuccess { vm.tree(uri, Mode.AUTO) }
-                    .onFailure {
-                        vm.messages.tryEmit("This provider did not grant persistent access.")
-                    }
-            }
+            if (uri != null && takeFolder(context, vm, uri)) vm.tree(uri, Mode.AUTO)
         }
     var page by remember { mutableStateOf(if (nav.setupLibrary) "Local library" else "") }
     var query by remember { mutableStateOf("") }

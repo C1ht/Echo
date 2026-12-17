@@ -46,6 +46,12 @@ constructor(
     /** Returns true when the shift was written into the track's .lrc file. */
     suspend fun shift(track: Track, delta: Long) = lyrics.shift(track, delta)
 
+    /** Registers a granted folder, then writes the track's pending lyric offset into its .lrc. */
+    suspend fun allowLyricsFolder(id: String, rule: FolderRule): Boolean {
+        repo.rule(rule)
+        return lyrics.retry(id)
+    }
+
     suspend fun saveLyrics(track: Track, text: String) = lyrics.save(track, text)
 
     suspend fun storeLyrics(track: Track, text: String) = lyrics.store(track, text)

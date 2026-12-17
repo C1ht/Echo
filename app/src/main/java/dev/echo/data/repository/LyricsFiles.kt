@@ -81,6 +81,16 @@ constructor(
         }
 
     /**
+     * Retries the offset write-back for track [id] after its folder was granted: rescans so the
+     * track picks up its .lrc through the new folder, then folds the stored offset into the file.
+     * The forced scan always runs, even when a plain rescan is already queued.
+     */
+    suspend fun retry(id: String): Boolean {
+        scanner.scan(id)
+        return shift(dao.get(id) ?: return false, 0)
+    }
+
+    /**
      * Saves [text] as the track's .lrc: its sidecar when there is one, otherwise a new file next
      * to the audio. Returns false when that file can't be written.
      */
