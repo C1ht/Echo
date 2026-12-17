@@ -110,7 +110,9 @@ open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (track, playing) = context.widgetNow()
         val art = track?.art?.bitmap(context, if (vinyl) 160 else 96)
-        val bitmap = if (vinyl) turntable(art, playing) else art
+        val record =
+            if (vinyl) turntableViews(context.packageName, turntable(art, playing), playing)
+            else null
         provideContent {
             Row(
                 GlanceModifier.fillMaxSize()
@@ -119,14 +121,19 @@ open class EchoWidget(private val vinyl: Boolean = false) : GlanceAppWidget() {
                     .padding(horizontal = if (vinyl) 10.dp else 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    if (bitmap == null) ImageProvider(R.drawable.echo) else ImageProvider(bitmap),
-                    "Open Echo",
-                    GlanceModifier.size(if (vinyl) 76.dp else 54.dp)
-                        .cornerRadius(if (vinyl) 0.dp else 27.dp)
-                        .clickable(actionStartActivity<MainActivity>()),
-                    contentScale = ContentScale.Crop,
-                )
+                if (record != null)
+                    Box(GlanceModifier.size(76.dp).clickable(actionStartActivity<MainActivity>())) {
+                        AndroidRemoteViews(record, GlanceModifier.fillMaxSize())
+                    }
+                else
+                    Image(
+                        if (art == null) ImageProvider(R.drawable.echo) else ImageProvider(art),
+                        "Open Echo",
+                        GlanceModifier.size(54.dp)
+                            .cornerRadius(27.dp)
+                            .clickable(actionStartActivity<MainActivity>()),
+                        contentScale = ContentScale.Crop,
+                    )
                 Column(
                     GlanceModifier.defaultWeight()
                         .padding(horizontal = 10.dp)

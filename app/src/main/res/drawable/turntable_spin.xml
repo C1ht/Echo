@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The record turned by an indeterminate ProgressBar: home-screen widgets cannot run code to
+     animate, but a ProgressBar steps this drawable's level, which turns it one full revolution. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/turntable_record"
+    android:fromDegrees="0" android:toDegrees="360"
+    android:pivotX="46.875%" android:pivotY="50%"/>

@@ -632,6 +632,11 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         if (player.mediaItemCount > 0) store()
         bridge.service = null
         bridge.mutable.value = bridge.mutable.value.copy(playing = false, sleep = 0)
+        // A last refresh outside the closing scope, so the turntable widget stops spinning.
+        val context = applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { dev.echo.widget.TurntableWidget().updateAll(context) }
+        }
         scope.cancel()
         writes.close()
         crossfade.cancel()
