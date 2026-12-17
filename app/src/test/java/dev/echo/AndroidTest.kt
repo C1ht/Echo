@@ -235,6 +235,10 @@ class AndroidTest {
         compose.onNodeWithContentDescription("Customize daily mix").performClick()
         compose.onNodeWithText("Using your whole library").assertExists()
         compose.onNodeWithText("Build a custom mix").performClick()
+        // Genre chips are built off the main thread; under load they can lag the sheet.
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Folk").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Folk").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText("1 track  ·  1:00").fetchSemanticsNodes().isNotEmpty()
