@@ -14,7 +14,28 @@ private fun Track.music() = !podcast && available
  * The audio file's part of a track stamp. The rest covers the .lrc sidecar and cover art, which
  * don't change tempo or energy, so editing lyrics must not send a track back for analysis.
  */
-fun audioStamp(stamp: String) = stamp.substringBefore(':')
+fun audioStamp(stamp: String) = stamp.substringBefore(FAILED).substringBefore(':')
+
+/** Appended to the stamp of a row whose file could not be analyzed: "#fail:version:time". */
+private const val FAILED = "#fail:"
+private const val RETRY_MS = 7 * DAY
+
+/** The stamp saved for a file that could not be decoded, so later passes know when to retry. */
+fun failedStamp(stamp: String, version: Long, now: Long) = "$stamp$FAILED$version:$now"
+
+/**
+ * Whether a track with [stamp] needs (another) analysis, given its saved [row]. A failed row is
+ * retried once the app version changes, and otherwise at most once every 7 days. Rows saved as 0/0
+ * before failures were marked count as failed by an unknown version, so they get one retry.
+ */
+fun needsAnalysis(stamp: String, row: TrackFeatures?, version: Long, now: Long): Boolean {
+    if (row == null || audioStamp(row.stamp) != audioStamp(stamp)) return true
+    val marker = row.stamp.substringAfterLast(FAILED, "")
+    if (marker.isEmpty()) return row.bpm <= 0f && row.energy <= 0f
+    val failedVersion = marker.substringBefore(':').toLongOrNull()
+    val failedAt = marker.substringAfter(':', "").toLongOrNull() ?: 0L
+    return failedVersion != version || now - failedAt >= RETRY_MS || now < failedAt
+}
 
 /**
  * Features that still describe the file on disk: rows for an older stamp count as missing. Energy
