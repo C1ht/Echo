@@ -21,7 +21,13 @@ Version 1.4 moves the database from schema 2 to 4 with Room auto-migrations. It 
 
 Room upgrades schema 4 to 5 in place. The migration adds queue storage and a nullable CUE start time. Echo reads the old playback queue as Main. The package remains `dev.echo`. The SHA-256 fingerprint of the root APK signing certificate is `2d816bb442023749cff210b31ca28fac9b548508dcfa588bccdbc51b3919fb2b`.
 
-Before updating, use **Settings → Drive mode & backup → Back up**. Keep the installed app and your original audio folders. GitHub Actions builds on ephemeral runners and its APK may use a different key. Android cannot install across incompatible signing keys. Keep the existing installation if you see a key conflict.
+Before updating, use **Settings → Drive mode & backup → Back up**. Keep the installed app and your original audio folders. Android cannot install across incompatible signing keys. Keep the existing installation if you see a key conflict.
+
+### Releases
+
+Every push to `main` runs `.github/workflows/build-apk.yml`. It runs the unit tests and lint, builds the debug APK and publishes it as the latest GitHub release, tagged `v<version>-build.<run>`. The release notes list the APK checksum and the signing certificate fingerprint.
+
+Releases install over each other only when they share a signing key. The workflow reads one from the `ECHO_DEBUG_KEYSTORE` repository secret: a base64-encoded debug keystore with password `android` and alias `androiddebugkey`, the format of `~/.android/debug.keystore`. To use your own development key, run `base64 -w0 ~/.android/debug.keystore` and save the output as that secret under **Settings → Secrets and variables → Actions**. Without the secret every build gets a new random key, and the release notes warn about it.
 
 ## Echo 1.5 controls
 

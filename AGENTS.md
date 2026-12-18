@@ -82,8 +82,10 @@ Kotlin 2.0, Jetpack Compose with Material 3, Hilt, Room, DataStore Preferences, 
 
 ## Do not
 
-- Do not change `applicationId` (`dev.echo`) or the signing setup. The maintainer's debug key
-  signs the release APK, and updates must install over existing installs.
+- Do not change `applicationId` (`dev.echo`) or the signing setup. Releases are signed with the
+  key in the `ECHO_DEBUG_KEYSTORE` secret, and updates must install over existing installs.
+- Do not commit a keystore or print that secret. `.github/workflows/build-apk.yml` publishes
+  each push to `main` as a release; see "Releases" in `GUIDE.md`.
 - Do not commit an `Echo-debug.apk` built on your machine. Only the maintainer rebuilds and
   signs it.
 - Do not add network access, analytics or accounts.

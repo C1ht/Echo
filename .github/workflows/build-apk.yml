@@ -1,12 +1,18 @@
-name: Build debug APK
+name: Build and release APK
 
+# Every push to main builds a fresh debug APK, checks it, and publishes it as the latest
+# GitHub release. The README links to releases/latest, so the download is always this build.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -23,12 +29,70 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      # Android installs an update only over an APK signed with the same key. Debug builds sign
+      # with ~/.android/debug.keystore (password "android", alias "androiddebugkey"), so a fixed
+      # key there keeps releases updatable. Without the secret Gradle makes a new random key.
+      - name: Restore the signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ECHO_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+            echo "fixed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ECHO_DEBUG_KEYSTORE is not set. This APK gets a random key and will not install over earlier releases."
+            echo "fixed=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Upload debug APK
+      - name: Test, lint and build
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+      - name: Prepare the release
+        id: info
+        env:
+          FIXED: ${{ steps.key.outputs.fixed }}
+        run: |
+          version=$(sed -nE "s/^ *versionName '([^']+)'.*/\1/p" app/build.gradle)
+          cp app/build/outputs/apk/debug/app-debug.apk Echo-debug.apk
+          sum=$(sha256sum Echo-debug.apk | cut -d' ' -f1)
+          size=$(du -m Echo-debug.apk | cut -f1)
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          cert=$("$apksigner" verify --print-certs Echo-debug.apk \
+            | sed -nE 's/.*certificate SHA-256 digest: //p' | head -1)
+          echo "tag=v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "title=Echo $version (build $GITHUB_RUN_NUMBER)" >> "$GITHUB_OUTPUT"
+          {
+            echo "Debug build of \`${GITHUB_SHA::7}\` for Android 8.0 and newer, about $size MiB."
+            echo
+            echo "Download **Echo-debug.apk** below and open it on your phone to install."
+            echo
+            echo "SHA-256 of the APK: \`$sum\`"
+            echo
+            echo "Signing certificate SHA-256: \`$cert\`"
+            if [ "$FIXED" != true ]; then
+              echo
+              echo "> **Note:** this build is signed with a one-off key. It will not install over an earlier"
+              echo "> release. Back up in **Settings → Drive mode & backup** before uninstalling."
+            fi
+          } > notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.info.outputs.tag }}" Echo-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "${{ steps.info.outputs.title }}" \
+            --notes-file notes.md \
+            --generate-notes \
+            --latest
+
+      - name: Upload the APK to this run
         uses: actions/upload-artifact@v6
         with:
           name: Echo-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Echo-debug.apk
           if-no-files-found: error

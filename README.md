@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk"><img src="docs/media/download.svg" width="260" alt="Download Echo APK"></a><br>
-  <sub>Version 1.5 · Android 8.0+ · 28.9 MiB · Debug build for testing</sub>
+  <a href="../../releases/latest/download/Echo-debug.apk"><img src="docs/media/download.svg" width="260" alt="Download Echo APK"></a><br>
+  <sub>Latest build of version 1.5 · Android 8.0+ · Debug build for testing · <a href="../../releases">All releases</a></sub>
 </p>
 
 <p align="center">
@@ -189,9 +189,9 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 
 ## Get started
 
-**Updating an existing installation?** Back up in **Settings → Drive mode & backup** first. Android checks the signing key. The root APK uses the same key as the previous root build. GitHub Actions creates its own debug keys. If Android rejects an update, keep the installed copy and its data.
+**Updating an existing installation?** Back up in **Settings → Drive mode & backup** first. Each release installs over the previous release. Android only accepts an update signed with the same key as the installed app, so an APK from somewhere else (an older copy from this repo, or a build from your own computer) may be refused. If Android refuses, keep the installed copy, or back up, uninstall it, install the release and restore the backup.
 
-1. [Download the debug APK](https://github.com/xyroxxXD/Echo/raw/refs/heads/main/Echo-debug.apk) on your Android device and open it to install. This is a development build.
+1. [Download the latest APK](../../releases/latest/download/Echo-debug.apk) on your Android device and open it to install. This is a development build. Every change to `main` publishes a new [release](../../releases).
 2. Open Echo and tap **Allow device audio**, or choose **Set up library → Add folder** to pick individual folders.
 3. Mark spoken-word folders as **Podcasts / Audiobooks**. For synced lyrics, place `Song.lrc` beside `Song.flac` and grant access to that folder.
 
@@ -215,10 +215,10 @@ Echo plays music, podcasts, and audiobooks from the folders you choose. It works
 <details>
 <summary>Verify the download</summary>
 
-The SHA-256 checksum for the version 1.5 debug APK is
+Each [release](../../releases) lists the SHA-256 checksum of its APK and the fingerprint of the certificate that signed it. Compare the checksum with:
 
-```text
-437d23d552e4e6e4531a563459700a50232ecb304430d5c0a1529e133217406d
+```sh
+sha256sum Echo-debug.apk
 ```
 
 </details>
