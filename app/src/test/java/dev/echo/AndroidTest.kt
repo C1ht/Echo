@@ -357,6 +357,8 @@ class AndroidTest {
         compose.waitForIdle()
         runBlocking {
             playback.repository.set(Keys.automatic, false)
+            // Settings outlive a test, and other tests turn reduce motion on.
+            playback.repository.set(Keys.reduceMotion, false)
             playback.db.synchronize(listOf(track), emptyMap(), emptyList())
         }
         compose.runOnIdle {
@@ -411,13 +413,26 @@ class AndroidTest {
         compose.onNodeWithContentDescription("Minimize").assertExists()
         compose.onNodeWithContentDescription("Minimize").performClick()
         compose.waitForIdle()
-        // With reduce motion nothing tracks the finger; the release decides.
-        runBlocking { playback.repository.set(Keys.reduceMotion, true) }
+    }
+
+    @Test
+    fun miniPlayerSnapsWithReduceMotion() {
+        val track = sample().copy(title = "Morning Light", uri = "file:///music/example.flac")
         compose.waitForIdle()
-        // On a slow machine the player can still be closing here; wait for the mini player.
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().size == 1
+        runBlocking {
+            playback.repository.set(Keys.automatic, false)
+            playback.repository.set(Keys.reduceMotion, true)
+            playback.db.synchronize(listOf(track), emptyMap(), emptyList())
         }
+        compose.runOnIdle {
+            playback.player.setMediaItem(track.item())
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350))
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().isNotEmpty()
+        }
+        // With reduce motion nothing tracks the finger; the release decides.
         compose.onNodeWithTag("mini").performTouchInput {
             down(center)
             moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
