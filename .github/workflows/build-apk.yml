@@ -49,6 +49,16 @@ jobs:
       - name: Test, lint and build
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug
 
+      - name: Keep the test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+
       - name: Prepare the release
         id: info
         env:

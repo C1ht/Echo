@@ -414,6 +414,10 @@ class AndroidTest {
         // With reduce motion nothing tracks the finger; the release decides.
         runBlocking { playback.repository.set(Keys.reduceMotion, true) }
         compose.waitForIdle()
+        // On a slow machine the player can still be closing here; wait for the mini player.
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithTag("mini").fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithTag("mini").performTouchInput {
             down(center)
             moveBy(androidx.compose.ui.geometry.Offset(0f, -30f))
