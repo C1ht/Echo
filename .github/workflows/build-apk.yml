@@ -30,16 +30,19 @@ jobs:
           cache: gradle
 
       # Android installs an update only over an APK signed with the same key. Debug builds sign
-      # with ~/.android/debug.keystore (password "android", alias "androiddebugkey"), so a fixed
-      # key there keeps releases updatable. Without the secret Gradle makes a new random key.
+      # with debug.keystore (password "android", alias "androiddebugkey") in ANDROID_USER_HOME,
+      # so a fixed key there keeps releases updatable. Without the secret Gradle makes a random
+      # key. On the runner a key in ~/.android was not used, so point Gradle at it explicitly.
       - name: Restore the signing key
         id: key
         env:
           KEYSTORE: ${{ secrets.ECHO_DEBUG_KEYSTORE }}
         run: |
           if [ -n "$KEYSTORE" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+            home="$RUNNER_TEMP/android-user-home"
+            mkdir -p "$home"
+            echo "$KEYSTORE" | base64 -d > "$home/debug.keystore"
+            echo "ANDROID_USER_HOME=$home" >> "$GITHUB_ENV"
             echo "fixed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::ECHO_DEBUG_KEYSTORE is not set. This APK gets a random key and will not install over earlier releases."
@@ -71,6 +74,14 @@ jobs:
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           cert=$("$apksigner" verify --print-certs Echo-debug.apk \
             | sed -nE 's/.*certificate SHA-256 digest: //p' | head -1)
+          if [ "$FIXED" = true ]; then
+            expected=$(keytool -exportcert -keystore "$ANDROID_USER_HOME/debug.keystore" \
+              -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+            if [ "$cert" != "$expected" ]; then
+              echo "::error::The APK is signed with $cert, not the key from ECHO_DEBUG_KEYSTORE ($expected)."
+              exit 1
+            fi
+          fi
           echo "tag=v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "title=Echo $version (build $GITHUB_RUN_NUMBER)" >> "$GITHUB_OUTPUT"
           {
